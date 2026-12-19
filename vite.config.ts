@@ -17,14 +17,22 @@ const managedLinux = readExecutionProfile() === "managed-linux";
 const aiStudioPreview = Boolean(process.env.APPLET_ID || process.env.APP_URL);
 
 const localBindingConfig = {
+  name: "product-database-cellphone",
   main: "./worker/index.ts",
+  compatibility_date: "2026-12-19",
   compatibility_flags: ["nodejs_compat"],
+  observability: {
+    enabled: true,
+    traces: {
+      enabled: true,
+    },
+  },
   d1_databases: d1
     ? [
         {
           binding: d1,
-          database_name: "site-creator-d1",
-          database_id: SITE_CREATOR_PLACEHOLDER_DATABASE_ID,
+          database_name: "product-database-cellphone",
+          database_id: "75fb9d37-207a-48c2-8b27-018d9b0609ed",
         },
       ]
     : [],
