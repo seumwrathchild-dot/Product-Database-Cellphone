@@ -17,7 +17,8 @@ export function generateNightlyAppsScript(input: AppsScriptConfigInput): string 
   const activationId = input.activationFolderId || "PASTE_ACTIVATION_FOLDER_ID_HERE";
   const replacementId = input.replacementFolderId || "";
   const snapshotId = input.snapshotFolderId || "PASTE_SEPARATE_SNAPSHOT_FOLDER_ID_HERE";
-  const snapshotFileName = (input.snapshotFileName || DEFAULT_SNAPSHOT_FILENAME).trim() || DEFAULT_SNAPSHOT_FILENAME;
+  const snapshotFileName =
+    input.snapshotFileName?.trim() || "product-database-recent-snapshot.json";
   const runHour =
     typeof input.runHour === "number" && Number.isInteger(input.runHour) && input.runHour >= 0 && input.runHour <= 23
       ? input.runHour
@@ -57,6 +58,7 @@ const CONFIG = {
   SNAPSHOT_FOLDER_ID: ${JSON.stringify(snapshotId)},
   SNAPSHOT_FILE_NAME: ${JSON.stringify(snapshotFileName)},
   RUN_HOUR: ${runHour}, // 0-23 in your Apps Script project timezone (2 = 2:00 AM nightly)
+  MONTHS_TO_SCAN: 2, // 2 = current month + previous month only (skips loose root files)
 };
 
 // Exported from your Product Database Release Dates table:
@@ -274,13 +276,41 @@ function formatCell_(rawVal, displayVal, key, tz) {
   return str || null;
 }
 
+function getTargetMonthTargets_(monthsCount, tz) {
+  const monthNames = [
+    "january", "february", "march", "april", "may", "june",
+    "july", "august", "september", "october", "november", "december",
+  ];
+  const now = new Date();
+  const year = Number(Utilities.formatDate(now, tz, "yyyy"));
+  const monthIndex = Number(Utilities.formatDate(now, tz, "M")) - 1;
+  const years = {};
+  const labels = {};
+  const count = Math.max(1, Number(monthsCount) || 2);
+  for (let i = 0; i < count; i++) {
+    const d = new Date(Date.UTC(year, monthIndex - i, 1));
+    const y = String(d.getUTCFullYear());
+    const mName = monthNames[d.getUTCMonth()];
+    years[y] = true;
+    labels[y + "/" + mName + " " + y] = true;
+  }
+  return { years: years, labels: labels };
+}
+
 function collectWorkbookFiles_(rootFolderId) {
   const root = DriveApp.getFolderById(rootFolderId);
   const rootName = root.getName();
+  const tz = Session.getScriptTimeZone() || "UTC";
+  const targets = getTargetMonthTargets_(CONFIG.MONTHS_TO_SCAN, tz);
   const collected = [];
 
-  function scanFolder(folder, prefix) {
-    const files = folder.getFiles();
+  // Only scan matching <Year> subfolders (skips loose files in root folder).
+  const subs = root.getFolders();
+  while (subs.hasNext()) {
+    const sub = subs.next();
+    const subName = sub.getName().trim();
+    if (!targets.years[subName]) continue;
+    const files = sub.getFiles();
     while (files.hasNext()) {
       const file = files.next();
       const name = file.getName();
@@ -288,19 +318,14 @@ function collectWorkbookFiles_(rootFolderId) {
       const mime = file.getMimeType();
       const isSheet = mime === MimeType.GOOGLE_SHEETS;
       const isExcel = /\\.(xlsx|xlsm|xlsb|xls)$/i.test(name);
-      if (isSheet || isExcel) {
-        collected.push({ file: file, isSheet: isSheet, path: prefix + "/" + name, nameLower: name.toLowerCase() });
-      }
+      if (!isSheet && !isExcel) continue;
+      const baseName = name.replace(/\\.(xlsx|xlsm|xlsb|xls)$/i, "").trim().toLowerCase().replace(/\\s+/g, " ");
+      if (!targets.labels[subName + "/" + baseName]) continue;
+      collected.push({ file: file, isSheet: isSheet, path: rootName + "/" + subName + "/" + name, nameLower: name.toLowerCase() });
     }
   }
-
-  scanFolder(root, rootName);
-  const subs = root.getFolders();
-  while (subs.hasNext()) {
-    const sub = subs.next();
-    scanFolder(sub, rootName + "/" + sub.getName());
-  }
   collected.sort(function (a, b) { return a.path < b.path ? -1 : a.path > b.path ? 1 : 0; });
+  Logger.log("Matched files in " + rootName + ": " + (collected.length ? collected.map(function (x) { return x.path; }).join(", ") : "(none)"));
   return collected;
 }
 

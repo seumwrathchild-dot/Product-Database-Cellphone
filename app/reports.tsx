@@ -331,7 +331,7 @@ export function Reports({
       activationFolderId: driveLinks.activation ? extractDriveFolderId(driveLinks.activation) : null,
       replacementFolderId: driveLinks.replacement ? extractDriveFolderId(driveLinks.replacement) : null,
       snapshotFolderId: driveLinks.snapshot ? extractDriveFolderId(driveLinks.snapshot) : null,
-      snapshotFileName: DEFAULT_SNAPSHOT_FILENAME,
+      snapshotFileName: "product-database-recent-snapshot.json",
       runHour: scriptRunHour,
       releaseDates: scriptReleaseDates,
     });
