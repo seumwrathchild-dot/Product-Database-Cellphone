@@ -1,0 +1,6 @@
+{
+  "name": "Product Database Clone",
+  "description": "Imported Product Database workspace with fail-closed AI Studio preview and server-side API bridge support for the existing Cloudflare D1 backend.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

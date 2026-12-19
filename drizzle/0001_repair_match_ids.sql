@@ -1,0 +1,1 @@
+CREATE INDEX `repair_match_ids` ON `Repair Table` (`owner_id`,`sr_no`,`barcode`);

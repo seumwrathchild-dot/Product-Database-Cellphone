@@ -1,0 +1,603 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // DEFAULT DENY CATCH-ALL
+    // ===============================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ===============================================================
+    // HELPER FUNCTIONS
+    // ===============================================================
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isVerifiedOwner(userId) {
+      return isOwner(userId) && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.matches('^[a-zA-Z0-9_-]{1,128}$');
+    }
+
+    function isNonEmptyString(value, maxLen) {
+      return value is string && value.size() >= 1 && value.size() <= maxLen;
+    }
+
+    function isBoundedString(value, maxLen) {
+      return value is string && value.size() <= maxLen;
+    }
+
+    function isNullableString(value, maxLen) {
+      return value == null || (value is string && value.size() <= maxLen);
+    }
+
+    function isPositiveInt(value) {
+      return value is int && value >= 1;
+    }
+
+    function isNonNegativeInt(value) {
+      return value is int && value >= 0;
+    }
+
+    function isNullablePositiveInt(value) {
+      return value == null || isPositiveInt(value);
+    }
+
+    function isValidSourceRow(value) {
+      return value is int && value >= 2 && value <= 1048576;
+    }
+
+    function isValidCreateTimestamps(data) {
+      return data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && data.createdAt == request.time
+        && data.updatedAt == request.time;
+    }
+
+    function isValidUpdateTimestamps(data, existing) {
+      return data.createdAt is timestamp
+        && data.createdAt == existing.createdAt
+        && data.updatedAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidFiltersMap(f) {
+      return f is map
+        && f.keys().hasAll(['model', 'order', 'problem', 'part'])
+        && f.keys().hasOnly(['model', 'order', 'problem', 'part'])
+        && isBoundedString(f.model, 120)
+        && isBoundedString(f.order, 120)
+        && isBoundedString(f.problem, 120)
+        && isBoundedString(f.part, 120);
+    }
+
+    function isValidProgressMap(p) {
+      return p is map
+        && p.keys().hasAll(['checked', 'total'])
+        && p.keys().hasOnly(['checked', 'total'])
+        && isNonNegativeInt(p.checked)
+        && isNonNegativeInt(p.total);
+    }
+
+    function isValidMergeJob(job) {
+      return job == null || (
+        job is map
+        && job.keys().hasAll(['after', 'through', 'repairThrough', 'filters', 'progress'])
+        && job.keys().hasOnly(['after', 'through', 'repairThrough', 'filters', 'progress'])
+        && isNonNegativeInt(job.after)
+        && isNonNegativeInt(job.through)
+        && isNonNegativeInt(job.repairThrough)
+        && isValidFiltersMap(job.filters)
+        && isValidProgressMap(job.progress)
+      );
+    }
+
+    function isValidSlotsJob(job) {
+      return job == null || (
+        job is map
+        && job.keys().hasAll(['after', 'through', 'model', 'order', 'progress'])
+        && job.keys().hasOnly(['after', 'through', 'model', 'order', 'progress'])
+        && isNonNegativeInt(job.after)
+        && isNonNegativeInt(job.through)
+        && isBoundedString(job.model, 120)
+        && isBoundedString(job.order, 120)
+        && isValidProgressMap(job.progress)
+      );
+    }
+
+    function hasValidRepairColumns(d, maxLen) {
+      return isNullableString(d.service_center, maxLen)
+        && isNullableString(d.sr_no, maxLen)
+        && isNullableString(d.customer_type, maxLen)
+        && isNullableString(d.created_date, maxLen)
+        && isNullableString(d.customer_name, maxLen)
+        && isNullableString(d.model, maxLen)
+        && isNullableString(d.barcode, maxLen)
+        && isNullableString(d.warranty_status, maxLen)
+        && isNullableString(d.display_product, maxLen)
+        && isNullableString(d.production_date, maxLen)
+        && isNullableString(d.factory_delivery_date, maxLen)
+        && isNullableString(d.sales_date, maxLen)
+        && isNullableString(d.qc_end_date, maxLen)
+        && isNullableString(d.technician, maxLen)
+        && isNullableString(d.se_name, maxLen)
+        && isNullableString(d.used_spare_parts, maxLen)
+        && isNullableString(d.problems, maxLen)
+        && isNullableString(d.expert_found_problems, maxLen)
+        && isNullableString(d.solution, maxLen)
+        && isNullableString(d.customer_comments, maxLen)
+        && isNullableString(d.se_remarks, maxLen)
+        && isNullableString(d.days_service_to_sale, maxLen)
+        && isNullableString(d.days_assign_to_qc, maxLen)
+        && isNullableString(d.days_delivery_to_service, maxLen);
+    }
+
+    function isValidMatchedRepair(r) {
+      return r == null || (
+        r is map
+        && r.keys().hasAll([
+          'id', 'source_path', 'source_row', 'replacement_id',
+          'service_center', 'sr_no', 'customer_type', 'created_date', 'customer_name',
+          'model', 'barcode', 'warranty_status', 'display_product', 'production_date',
+          'factory_delivery_date', 'sales_date', 'qc_end_date', 'technician', 'se_name',
+          'used_spare_parts', 'problems', 'expert_found_problems', 'solution',
+          'customer_comments', 'se_remarks', 'days_service_to_sale',
+          'days_assign_to_qc', 'days_delivery_to_service'
+        ])
+        && r.keys().hasOnly([
+          'id', 'source_path', 'source_row', 'replacement_id',
+          'service_center', 'sr_no', 'customer_type', 'created_date', 'customer_name',
+          'model', 'barcode', 'warranty_status', 'display_product', 'production_date',
+          'factory_delivery_date', 'sales_date', 'qc_end_date', 'technician', 'se_name',
+          'used_spare_parts', 'problems', 'expert_found_problems', 'solution',
+          'customer_comments', 'se_remarks', 'days_service_to_sale',
+          'days_assign_to_qc', 'days_delivery_to_service'
+        ])
+        && isPositiveInt(r.id)
+        && isNonEmptyString(r.source_path, 1500)
+        && isValidSourceRow(r.source_row)
+        && isNullablePositiveInt(r.replacement_id)
+        && hasValidRepairColumns(r, 10000)
+      );
+    }
+
+    // ===============================================================
+    // ENTITY VALIDATORS
+    // ===============================================================
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['ownerId', 'email', 'displayName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'email', 'displayName', 'createdAt', 'updatedAt'])
+        && data.ownerId == userId
+        && isBoundedString(data.email, 320)
+        && (data.email == '' || data.email == request.auth.token.email)
+        && isBoundedString(data.displayName, 200);
+    }
+
+    function isValidWorkspaceMeta(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'nextRepairSeqId', 'nextActivationSeqId', 'nextReplacementSeqId',
+          'estimatedBytes', 'repairCount', 'activationCount', 'replacementCount',
+          'releaseDateCount', 'repairUpdatedAt', 'activationUpdatedAt',
+          'replacementUpdatedAt', 'appendUpdatedAt', 'releaseDatesUpdatedAt',
+          'hasReleaseDates', 'models', 'orders', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'nextRepairSeqId', 'nextActivationSeqId', 'nextReplacementSeqId',
+          'estimatedBytes', 'repairCount', 'activationCount', 'replacementCount',
+          'releaseDateCount', 'repairUpdatedAt', 'activationUpdatedAt',
+          'replacementUpdatedAt', 'appendUpdatedAt', 'releaseDatesUpdatedAt',
+          'hasReleaseDates', 'models', 'orders', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId == userId
+        && isPositiveInt(data.nextRepairSeqId)
+        && isPositiveInt(data.nextActivationSeqId)
+        && isPositiveInt(data.nextReplacementSeqId)
+        && isNonNegativeInt(data.estimatedBytes) && data.estimatedBytes <= 100000000000
+        && isNonNegativeInt(data.repairCount)
+        && isNonNegativeInt(data.activationCount)
+        && isNonNegativeInt(data.replacementCount)
+        && isNonNegativeInt(data.releaseDateCount)
+        && isNullableString(data.repairUpdatedAt, 40)
+        && isNullableString(data.activationUpdatedAt, 40)
+        && isNullableString(data.replacementUpdatedAt, 40)
+        && isNullableString(data.appendUpdatedAt, 40)
+        && isNullableString(data.releaseDatesUpdatedAt, 40)
+        && data.hasReleaseDates is bool
+        && data.models is list && data.models.size() <= 1000
+        && data.orders is list && data.orders.size() <= 1000;
+    }
+
+    function isNullableHttpUrl(value, maxLen) {
+      return value == null || (isNonEmptyString(value, maxLen) && value.matches('^https?://.+'));
+    }
+
+    function isValidWorkspaceLinks(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'repairDriveUrl', 'activationDriveUrl', 'replacementDriveUrl',
+          'snapshotDriveUrl', 'releaseDatesDriveUrl', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'repairDriveUrl', 'activationDriveUrl', 'replacementDriveUrl',
+          'snapshotDriveUrl', 'releaseDatesDriveUrl', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId == userId
+        && isNullableHttpUrl(data.repairDriveUrl, 2000)
+        && isNullableHttpUrl(data.activationDriveUrl, 2000)
+        && isNullableHttpUrl(data.replacementDriveUrl, 2000)
+        && isNullableHttpUrl(data.snapshotDriveUrl, 2000)
+        && isNullableHttpUrl(data.releaseDatesDriveUrl, 2000);
+    }
+
+    function isValidSnapshotState(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'reportMode', 'fileId', 'fileName', 'folderName',
+          'modifiedTime', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'reportMode', 'fileId', 'fileName', 'folderName',
+          'modifiedTime', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId == userId
+        && data.reportMode in ['snapshot', 'local']
+        && isNullableString(data.fileId, 256)
+        && isNullableString(data.fileName, 512)
+        && isNullableString(data.folderName, 512)
+        && isNullableString(data.modifiedTime, 40);
+    }
+
+    function isValidWorkflowSettings(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'filters', 'createdDatesEnabled', 'mergeEnabled',
+          'filtersUpdatedAt', 'createdDatesUpdatedAt', 'mergeSavedAt',
+          'mergeJob', 'slotsSavedAt', 'slotsJob', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'filters', 'createdDatesEnabled', 'mergeEnabled',
+          'filtersUpdatedAt', 'createdDatesUpdatedAt', 'mergeSavedAt',
+          'mergeJob', 'slotsSavedAt', 'slotsJob', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId == userId
+        && isValidFiltersMap(data.filters)
+        && data.createdDatesEnabled is bool
+        && data.mergeEnabled is bool
+        && isNullableString(data.filtersUpdatedAt, 40)
+        && isNullableString(data.createdDatesUpdatedAt, 40)
+        && isNullableString(data.mergeSavedAt, 40)
+        && isValidMergeJob(data.mergeJob)
+        && isNullableString(data.slotsSavedAt, 40)
+        && isValidSlotsJob(data.slotsJob);
+    }
+
+    function isValidModelReleaseDate(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'model_key', 'model', 'releaseDate', 'phoneType',
+          'updated_at', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'model_key', 'model', 'releaseDate', 'phoneType',
+          'updated_at', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId == userId
+        && isNonEmptyString(data.model_key, 300)
+        && isNonEmptyString(data.model, 300)
+        && (data.releaseDate == null || (data.releaseDate is string && data.releaseDate.matches('^\\d{4}-\\d{2}-\\d{2}$')))
+        && (data.phoneType == null || data.phoneType in ['Feature Phone', 'Smart Phone'])
+        && isNonEmptyString(data.updated_at, 40);
+    }
+
+    function isValidRepairRecord(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'seqId', 'source_hash', 'source_path', 'source_row',
+          'filenameLower', 'dedupKey', 'imported_at', 'replacement_id',
+          'modelKey', 'barcodeKey', 'srNoTrimmed',
+          'service_center', 'sr_no', 'customer_type', 'created_date', 'customer_name',
+          'model', 'barcode', 'warranty_status', 'display_product', 'production_date',
+          'factory_delivery_date', 'sales_date', 'qc_end_date', 'technician', 'se_name',
+          'used_spare_parts', 'problems', 'expert_found_problems', 'solution',
+          'customer_comments', 'se_remarks', 'days_service_to_sale',
+          'days_assign_to_qc', 'days_delivery_to_service',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'seqId', 'source_hash', 'source_path', 'source_row',
+          'filenameLower', 'dedupKey', 'imported_at', 'replacement_id',
+          'modelKey', 'barcodeKey', 'srNoTrimmed',
+          'service_center', 'sr_no', 'customer_type', 'created_date', 'customer_name',
+          'model', 'barcode', 'warranty_status', 'display_product', 'production_date',
+          'factory_delivery_date', 'sales_date', 'qc_end_date', 'technician', 'se_name',
+          'used_spare_parts', 'problems', 'expert_found_problems', 'solution',
+          'customer_comments', 'se_remarks', 'days_service_to_sale',
+          'days_assign_to_qc', 'days_delivery_to_service',
+          'createdAt', 'updatedAt'
+        ])
+        && data.ownerId == userId
+        && isPositiveInt(data.seqId)
+        && isNonEmptyString(data.source_hash, 80)
+        && isNonEmptyString(data.source_path, 1500)
+        && isValidSourceRow(data.source_row)
+        && isNonEmptyString(data.filenameLower, 512)
+        && isNonEmptyString(data.dedupKey, 80)
+        && isNonEmptyString(data.imported_at, 40)
+        && isNullablePositiveInt(data.replacement_id)
+        && isBoundedString(data.modelKey, 300)
+        && isBoundedString(data.barcodeKey, 256)
+        && isBoundedString(data.srNoTrimmed, 256)
+        && hasValidRepairColumns(data, 32767);
+    }
+
+    function isValidActivationRecord(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'seqId', 'source_hash', 'source_path', 'source_row',
+          'filenameLower', 'dedupKey', 'imported_at',
+          'modelKey', 'orderKey', 'barcodeKey',
+          'matched_repair_id', 'matched_repair',
+          'activation_slot', 'repair_slot', 'age_slot',
+          'barcode_1', 'barcode_2', 'model', 'color', 'phone_number',
+          'registration_date', 'warranty_months', 'validity_date', 'warranty', 'orders',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'seqId', 'source_hash', 'source_path', 'source_row',
+          'filenameLower', 'dedupKey', 'imported_at',
+          'modelKey', 'orderKey', 'barcodeKey',
+          'matched_repair_id', 'matched_repair',
+          'activation_slot', 'repair_slot', 'age_slot',
+          'barcode_1', 'barcode_2', 'model', 'color', 'phone_number',
+          'registration_date', 'warranty_months', 'validity_date', 'warranty', 'orders',
+          'createdAt', 'updatedAt'
+        ])
+        && data.ownerId == userId
+        && isPositiveInt(data.seqId)
+        && isNonEmptyString(data.source_hash, 80)
+        && isNonEmptyString(data.source_path, 1500)
+        && isValidSourceRow(data.source_row)
+        && isNonEmptyString(data.filenameLower, 512)
+        && isNonEmptyString(data.dedupKey, 80)
+        && isNonEmptyString(data.imported_at, 40)
+        && isBoundedString(data.modelKey, 300)
+        && isBoundedString(data.orderKey, 300)
+        && isBoundedString(data.barcodeKey, 256)
+        && isNullablePositiveInt(data.matched_repair_id)
+        && isValidMatchedRepair(data.matched_repair)
+        && ((data.matched_repair_id == null && data.matched_repair == null)
+          || (data.matched_repair_id != null && data.matched_repair != null && data.matched_repair.id == data.matched_repair_id))
+        && isNullableString(data.activation_slot, 32)
+        && isNullableString(data.repair_slot, 32)
+        && isNullableString(data.age_slot, 32)
+        && isNullableString(data.barcode_1, 32767)
+        && isNullableString(data.barcode_2, 32767)
+        && isNullableString(data.model, 32767)
+        && isNullableString(data.color, 32767)
+        && isNullableString(data.phone_number, 32767)
+        && isNullableString(data.registration_date, 32767)
+        && isNullableString(data.warranty_months, 32767)
+        && isNullableString(data.validity_date, 32767)
+        && isNullableString(data.warranty, 32767)
+        && isNullableString(data.orders, 32767);
+    }
+
+    function isValidReplacementRecord(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'seqId', 'source_hash', 'source_path', 'source_sheet', 'source_row',
+          'filenameLower', 'dedupKey', 'imported_at', 'modelKey',
+          'service_center', 'sr_no', 'customer_type', 'created_date', 'customer_name',
+          'model', 'barcode', 'warranty_status', 'display_product', 'production_date',
+          'factory_delivery_date', 'sales_date', 'qc_end_date', 'technician', 'se_name',
+          'used_spare_parts', 'problems', 'expert_found_problems', 'solution',
+          'customer_comments', 'se_remarks', 'days_service_to_sale',
+          'days_assign_to_qc', 'days_delivery_to_service',
+          'product', 'product_grade', 'grade_fault', 'order_no', 'product_receive_date',
+          'remarks', 'service_expert', 'service_status', 'approval_status', 'approval_date',
+          'action_date', 'price', 'days_after_activation', 'item_name', 'new_imei',
+          'replacement_type',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'seqId', 'source_hash', 'source_path', 'source_sheet', 'source_row',
+          'filenameLower', 'dedupKey', 'imported_at', 'modelKey',
+          'service_center', 'sr_no', 'customer_type', 'created_date', 'customer_name',
+          'model', 'barcode', 'warranty_status', 'display_product', 'production_date',
+          'factory_delivery_date', 'sales_date', 'qc_end_date', 'technician', 'se_name',
+          'used_spare_parts', 'problems', 'expert_found_problems', 'solution',
+          'customer_comments', 'se_remarks', 'days_service_to_sale',
+          'days_assign_to_qc', 'days_delivery_to_service',
+          'product', 'product_grade', 'grade_fault', 'order_no', 'product_receive_date',
+          'remarks', 'service_expert', 'service_status', 'approval_status', 'approval_date',
+          'action_date', 'price', 'days_after_activation', 'item_name', 'new_imei',
+          'replacement_type',
+          'createdAt', 'updatedAt'
+        ])
+        && data.ownerId == userId
+        && isPositiveInt(data.seqId)
+        && isNonEmptyString(data.source_hash, 80)
+        && isNonEmptyString(data.source_path, 1500)
+        && isNonEmptyString(data.source_sheet, 128)
+        && isValidSourceRow(data.source_row)
+        && isNonEmptyString(data.filenameLower, 512)
+        && isNonEmptyString(data.dedupKey, 80)
+        && isNonEmptyString(data.imported_at, 40)
+        && isBoundedString(data.modelKey, 300)
+        && hasValidRepairColumns(data, 32767)
+        && isNullableString(data.product, 32767)
+        && isNullableString(data.product_grade, 32767)
+        && isNullableString(data.grade_fault, 32767)
+        && isNullableString(data.order_no, 32767)
+        && isNullableString(data.product_receive_date, 32767)
+        && isNullableString(data.remarks, 32767)
+        && isNullableString(data.service_expert, 32767)
+        && isNullableString(data.service_status, 32767)
+        && isNullableString(data.approval_status, 32767)
+        && isNullableString(data.approval_date, 32767)
+        && isNullableString(data.action_date, 32767)
+        && isNullableString(data.price, 32767)
+        && isNullableString(data.days_after_activation, 32767)
+        && isNullableString(data.item_name, 32767)
+        && isNullableString(data.new_imei, 32767)
+        && isNullableString(data.replacement_type, 32767);
+    }
+
+    // ===============================================================
+    // COLLECTION RULES (STRICTLY OWNER-SCOPED UNDER /users/{userId})
+    // ===============================================================
+    match /users/{userId} {
+      allow get: if isOwner(userId) && (resource == null || resource.data.ownerId == userId);
+      allow list: if false;
+      allow create: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(request.resource.data, userId)
+        && isValidCreateTimestamps(request.resource.data);
+      allow update: if isVerifiedOwner(userId)
+        && resource.data.ownerId == userId
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['email', 'displayName', 'updatedAt'])
+        && isValidUserProfile(request.resource.data, userId)
+        && isValidUpdateTimestamps(request.resource.data, resource.data);
+      allow delete: if false;
+
+      match /meta/workspace {
+        allow get: if isOwner(userId) && (resource == null || resource.data.ownerId == userId);
+        allow list: if false;
+        allow create: if isVerifiedOwner(userId)
+          && isValidWorkspaceMeta(request.resource.data, userId)
+          && isValidCreateTimestamps(request.resource.data);
+        allow update: if isVerifiedOwner(userId)
+          && resource.data.ownerId == userId
+          && request.resource.data.nextRepairSeqId >= resource.data.nextRepairSeqId
+          && request.resource.data.nextActivationSeqId >= resource.data.nextActivationSeqId
+          && request.resource.data.nextReplacementSeqId >= resource.data.nextReplacementSeqId
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'nextRepairSeqId', 'nextActivationSeqId', 'nextReplacementSeqId',
+            'estimatedBytes', 'repairCount', 'activationCount', 'replacementCount',
+            'releaseDateCount', 'repairUpdatedAt', 'activationUpdatedAt',
+            'replacementUpdatedAt', 'appendUpdatedAt', 'releaseDatesUpdatedAt',
+            'hasReleaseDates', 'models', 'orders', 'updatedAt'
+          ])
+          && isValidWorkspaceMeta(request.resource.data, userId)
+          && isValidUpdateTimestamps(request.resource.data, resource.data);
+        allow delete: if false;
+      }
+
+      match /meta/links {
+        allow get: if isOwner(userId) && (resource == null || resource.data.ownerId == userId);
+        allow list: if false;
+        allow create: if isVerifiedOwner(userId)
+          && isValidWorkspaceLinks(request.resource.data, userId)
+          && isValidCreateTimestamps(request.resource.data);
+        allow update: if isVerifiedOwner(userId)
+          && resource.data.ownerId == userId
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'repairDriveUrl', 'activationDriveUrl', 'replacementDriveUrl',
+            'snapshotDriveUrl', 'releaseDatesDriveUrl', 'updatedAt'
+          ])
+          && isValidWorkspaceLinks(request.resource.data, userId)
+          && isValidUpdateTimestamps(request.resource.data, resource.data);
+        allow delete: if false;
+      }
+
+      match /meta/snapshotState {
+        allow get: if isOwner(userId) && (resource == null || resource.data.ownerId == userId);
+        allow list: if false;
+        allow create: if isVerifiedOwner(userId)
+          && isValidSnapshotState(request.resource.data, userId)
+          && isValidCreateTimestamps(request.resource.data);
+        allow update: if isVerifiedOwner(userId)
+          && resource.data.ownerId == userId
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'reportMode', 'fileId', 'fileName', 'folderName', 'modifiedTime', 'updatedAt'
+          ])
+          && isValidSnapshotState(request.resource.data, userId)
+          && isValidUpdateTimestamps(request.resource.data, resource.data);
+        allow delete: if false;
+      }
+
+      match /meta/workflow {
+        allow get: if isOwner(userId) && (resource == null || resource.data.ownerId == userId);
+        allow list: if false;
+        allow create: if isVerifiedOwner(userId)
+          && isValidWorkflowSettings(request.resource.data, userId)
+          && isValidCreateTimestamps(request.resource.data);
+        allow update: if isVerifiedOwner(userId)
+          && resource.data.ownerId == userId
+          && (request.resource.data.createdDatesEnabled || !resource.data.createdDatesEnabled)
+          && (request.resource.data.mergeEnabled || !resource.data.mergeEnabled)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'filters', 'createdDatesEnabled', 'mergeEnabled',
+            'filtersUpdatedAt', 'createdDatesUpdatedAt', 'mergeSavedAt',
+            'mergeJob', 'slotsSavedAt', 'slotsJob', 'updatedAt'
+          ])
+          && isValidWorkflowSettings(request.resource.data, userId)
+          && isValidUpdateTimestamps(request.resource.data, resource.data);
+        allow delete: if false;
+      }
+
+      match /releaseDates/{releaseDateId} {
+        allow get: if isOwner(userId) && (resource == null || resource.data.ownerId == userId);
+        allow list: if isOwner(userId);
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(releaseDateId)
+          && isValidModelReleaseDate(request.resource.data, userId)
+          && isValidCreateTimestamps(request.resource.data);
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(releaseDateId)
+          && resource.data.ownerId == userId
+          && request.resource.data.model_key == resource.data.model_key
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'model', 'releaseDate', 'phoneType', 'updated_at', 'updatedAt'
+          ])
+          && isValidModelReleaseDate(request.resource.data, userId)
+          && isValidUpdateTimestamps(request.resource.data, resource.data);
+        allow delete: if false;
+      }
+
+      match /repairs/{repairId} {
+        allow get: if isOwner(userId) && (resource == null || resource.data.ownerId == userId);
+        allow list: if isOwner(userId);
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(repairId)
+          && isValidRepairRecord(request.resource.data, userId)
+          && isValidCreateTimestamps(request.resource.data);
+        allow update: if false;
+        allow delete: if false;
+      }
+
+      match /activations/{activationId} {
+        allow get: if isOwner(userId) && (resource == null || resource.data.ownerId == userId);
+        allow list: if isOwner(userId);
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(activationId)
+          && isValidActivationRecord(request.resource.data, userId)
+          && isValidCreateTimestamps(request.resource.data);
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(activationId)
+          && resource.data.ownerId == userId
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'matched_repair_id', 'matched_repair',
+            'activation_slot', 'repair_slot', 'age_slot', 'updatedAt'
+          ])
+          && isValidActivationRecord(request.resource.data, userId)
+          && isValidUpdateTimestamps(request.resource.data, resource.data);
+        allow delete: if false;
+      }
+
+      match /replacements/{replacementId} {
+        allow get: if isOwner(userId) && (resource == null || resource.data.ownerId == userId);
+        allow list: if isOwner(userId);
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(replacementId)
+          && isValidReplacementRecord(request.resource.data, userId)
+          && isValidCreateTimestamps(request.resource.data);
+        allow update: if false;
+        allow delete: if false;
+      }
+    }
+  }
+}

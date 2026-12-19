@@ -1,0 +1,1 @@
+CREATE INDEX `repair_barcode_first` ON `Repair Table` (`owner_id`,trim(barcode) COLLATE NOCASE,`id`);

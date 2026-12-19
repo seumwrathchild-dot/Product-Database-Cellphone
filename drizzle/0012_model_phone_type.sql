@@ -1,0 +1,1 @@
+ALTER TABLE `Model Release Dates` ADD `phone_type` text;

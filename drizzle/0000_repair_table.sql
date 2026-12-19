@@ -1,0 +1,35 @@
+CREATE TABLE `Repair Table` (
+	`id` integer PRIMARY KEY AUTOINCREMENT NOT NULL,
+	`owner_id` text NOT NULL,
+	`source_hash` text NOT NULL,
+	`source_path` text NOT NULL,
+	`source_row` integer NOT NULL,
+	`imported_at` text NOT NULL,
+	`service_center` text,
+	`sr_no` text,
+	`customer_type` text,
+	`created_date` text,
+	`customer_name` text,
+	`model` text,
+	`barcode` text,
+	`warranty_status` text,
+	`display_product` text,
+	`production_date` text,
+	`factory_delivery_date` text,
+	`sales_date` text,
+	`qc_end_date` text,
+	`technician` text,
+	`se_name` text,
+	`used_spare_parts` text,
+	`problems` text,
+	`expert_found_problems` text,
+	`solution` text,
+	`customer_comments` text,
+	`se_remarks` text,
+	`days_service_to_sale` text,
+	`days_assign_to_qc` text,
+	`days_delivery_to_service` text
+);
+--> statement-breakpoint
+CREATE UNIQUE INDEX `repair_file_row` ON `Repair Table` (`owner_id`,`source_hash`,`source_row`);--> statement-breakpoint
+CREATE INDEX `repair_latest` ON `Repair Table` (`owner_id`,`id`);

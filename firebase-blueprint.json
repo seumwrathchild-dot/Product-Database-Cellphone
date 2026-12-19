@@ -1,0 +1,362 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated workspace owner profile document",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 320 },
+        "displayName": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "email", "displayName", "createdAt", "updatedAt"]
+    },
+    "WorkspaceMeta": {
+      "title": "WorkspaceMeta",
+      "description": "Owner sequence counters, step update timestamps, storage usage estimates, and filter autocomplete options",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "nextRepairSeqId": { "type": "integer", "minimum": 1 },
+        "nextActivationSeqId": { "type": "integer", "minimum": 1 },
+        "nextReplacementSeqId": { "type": "integer", "minimum": 1 },
+        "estimatedBytes": { "type": "integer", "minimum": 0 },
+        "repairCount": { "type": "integer", "minimum": 0 },
+        "activationCount": { "type": "integer", "minimum": 0 },
+        "replacementCount": { "type": "integer", "minimum": 0 },
+        "releaseDateCount": { "type": "integer", "minimum": 0 },
+        "repairUpdatedAt": { "type": ["string", "null"], "maxLength": 40 },
+        "activationUpdatedAt": { "type": ["string", "null"], "maxLength": 40 },
+        "replacementUpdatedAt": { "type": ["string", "null"], "maxLength": 40 },
+        "appendUpdatedAt": { "type": ["string", "null"], "maxLength": 40 },
+        "releaseDatesUpdatedAt": { "type": ["string", "null"], "maxLength": 40 },
+        "hasReleaseDates": { "type": "boolean" },
+        "models": { "type": "array", "items": { "type": "string", "maxLength": 120 }, "maxItems": 1000 },
+        "orders": { "type": "array", "items": { "type": "string", "maxLength": 120 }, "maxItems": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "nextRepairSeqId",
+        "nextActivationSeqId",
+        "nextReplacementSeqId",
+        "estimatedBytes",
+        "repairCount",
+        "activationCount",
+        "replacementCount",
+        "releaseDateCount",
+        "repairUpdatedAt",
+        "activationUpdatedAt",
+        "replacementUpdatedAt",
+        "appendUpdatedAt",
+        "releaseDatesUpdatedAt",
+        "hasReleaseDates",
+        "models",
+        "orders",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "WorkspaceLinks": {
+      "title": "WorkspaceLinks",
+      "description": "Owner saved external Google Drive links for repair, activation, replacement workbooks, release dates workbook, and a separate snapshot folder",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "repairDriveUrl": { "type": ["string", "null"], "maxLength": 2000, "pattern": "^https?://.+" },
+        "activationDriveUrl": { "type": ["string", "null"], "maxLength": 2000, "pattern": "^https?://.+" },
+        "replacementDriveUrl": { "type": ["string", "null"], "maxLength": 2000, "pattern": "^https?://.+" },
+        "snapshotDriveUrl": { "type": ["string", "null"], "maxLength": 2000, "pattern": "^https?://.+" },
+        "releaseDatesDriveUrl": { "type": ["string", "null"], "maxLength": 2000, "pattern": "^https?://.+" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "repairDriveUrl", "activationDriveUrl", "replacementDriveUrl", "snapshotDriveUrl", "releaseDatesDriveUrl", "createdAt", "updatedAt"]
+    },
+    "SnapshotState": {
+      "title": "SnapshotState",
+      "description": "Owner active report mode (snapshot vs local) and last loaded Google Drive snapshot file reference for cross-session and cross-device continuity",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "reportMode": { "type": "string", "enum": ["snapshot", "local"] },
+        "fileId": { "type": ["string", "null"], "maxLength": 256 },
+        "fileName": { "type": ["string", "null"], "maxLength": 512 },
+        "folderName": { "type": ["string", "null"], "maxLength": 512 },
+        "modifiedTime": { "type": ["string", "null"], "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "reportMode", "fileId", "fileName", "folderName", "modifiedTime", "createdAt", "updatedAt"]
+    },
+    "WorkflowSettingsDoc": {
+      "title": "WorkflowSettingsDoc",
+      "description": "Saved record filters, created-date and merge flags, step timestamps, and resumable batch job state",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "filters": {
+          "type": "object",
+          "properties": {
+            "model": { "type": "string", "maxLength": 120 },
+            "order": { "type": "string", "maxLength": 120 },
+            "problem": { "type": "string", "maxLength": 120 },
+            "part": { "type": "string", "maxLength": 120 }
+          },
+          "required": ["model", "order", "problem", "part"]
+        },
+        "createdDatesEnabled": { "type": "boolean" },
+        "mergeEnabled": { "type": "boolean" },
+        "filtersUpdatedAt": { "type": ["string", "null"], "maxLength": 40 },
+        "createdDatesUpdatedAt": { "type": ["string", "null"], "maxLength": 40 },
+        "mergeSavedAt": { "type": ["string", "null"], "maxLength": 40 },
+        "mergeJob": { "type": ["object", "null"] },
+        "slotsSavedAt": { "type": ["string", "null"], "maxLength": 40 },
+        "slotsJob": { "type": ["object", "null"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "filters",
+        "createdDatesEnabled",
+        "mergeEnabled",
+        "filtersUpdatedAt",
+        "createdDatesUpdatedAt",
+        "mergeSavedAt",
+        "mergeJob",
+        "slotsSavedAt",
+        "slotsJob",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ModelReleaseDate": {
+      "title": "ModelReleaseDate",
+      "description": "Model release date and phone type used for age, slots, quality cutoffs, and model summary reports",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "model_key": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "model": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "releaseDate": { "type": ["string", "null"], "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "maxLength": 10 },
+        "phoneType": { "type": ["string", "null"], "enum": ["Feature Phone", "Smart Phone", null] },
+        "updated_at": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "model_key", "model", "releaseDate", "phoneType", "updated_at", "createdAt", "updatedAt"]
+    },
+    "RepairRecord": {
+      "title": "RepairRecord",
+      "description": "Imported repair row or appended replacement row stored in the Repair Table (all 24 fields from lib/fields.ts)",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "seqId": { "type": "integer", "minimum": 1 },
+        "source_hash": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "source_path": { "type": "string", "minLength": 1, "maxLength": 1500 },
+        "source_row": { "type": "integer", "minimum": 2, "maximum": 1048576 },
+        "filenameLower": { "type": "string", "minLength": 1, "maxLength": 512 },
+        "dedupKey": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "imported_at": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "replacement_id": { "type": ["integer", "null"], "minimum": 1 },
+        "modelKey": { "type": "string", "maxLength": 300 },
+        "barcodeKey": { "type": "string", "maxLength": 256 },
+        "srNoTrimmed": { "type": "string", "maxLength": 256 },
+        "service_center": { "type": ["string", "null"], "maxLength": 32767 },
+        "sr_no": { "type": ["string", "null"], "maxLength": 32767 },
+        "customer_type": { "type": ["string", "null"], "maxLength": 32767 },
+        "created_date": { "type": ["string", "null"], "maxLength": 32767 },
+        "customer_name": { "type": ["string", "null"], "maxLength": 32767 },
+        "model": { "type": ["string", "null"], "maxLength": 32767 },
+        "barcode": { "type": ["string", "null"], "maxLength": 32767 },
+        "warranty_status": { "type": ["string", "null"], "maxLength": 32767 },
+        "display_product": { "type": ["string", "null"], "maxLength": 32767 },
+        "production_date": { "type": ["string", "null"], "maxLength": 32767 },
+        "factory_delivery_date": { "type": ["string", "null"], "maxLength": 32767 },
+        "sales_date": { "type": ["string", "null"], "maxLength": 32767 },
+        "qc_end_date": { "type": ["string", "null"], "maxLength": 32767 },
+        "technician": { "type": ["string", "null"], "maxLength": 32767 },
+        "se_name": { "type": ["string", "null"], "maxLength": 32767 },
+        "used_spare_parts": { "type": ["string", "null"], "maxLength": 32767 },
+        "problems": { "type": ["string", "null"], "maxLength": 32767 },
+        "expert_found_problems": { "type": ["string", "null"], "maxLength": 32767 },
+        "solution": { "type": ["string", "null"], "maxLength": 32767 },
+        "customer_comments": { "type": ["string", "null"], "maxLength": 32767 },
+        "se_remarks": { "type": ["string", "null"], "maxLength": 32767 },
+        "days_service_to_sale": { "type": ["string", "null"], "maxLength": 32767 },
+        "days_assign_to_qc": { "type": ["string", "null"], "maxLength": 32767 },
+        "days_delivery_to_service": { "type": ["string", "null"], "maxLength": 32767 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "seqId", "source_hash", "source_path", "source_row", "filenameLower", "dedupKey",
+        "imported_at", "replacement_id", "modelKey", "barcodeKey", "srNoTrimmed",
+        "service_center", "sr_no", "customer_type", "created_date", "customer_name", "model",
+        "barcode", "warranty_status", "display_product", "production_date", "factory_delivery_date",
+        "sales_date", "qc_end_date", "technician", "se_name", "used_spare_parts", "problems",
+        "expert_found_problems", "solution", "customer_comments", "se_remarks",
+        "days_service_to_sale", "days_assign_to_qc", "days_delivery_to_service",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "ActivationRecord": {
+      "title": "ActivationRecord",
+      "description": "Imported activation row with optional merged repair snapshot and calculated VBA slots (all 10 activationFields)",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "seqId": { "type": "integer", "minimum": 1 },
+        "source_hash": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "source_path": { "type": "string", "minLength": 1, "maxLength": 1500 },
+        "source_row": { "type": "integer", "minimum": 2, "maximum": 1048576 },
+        "filenameLower": { "type": "string", "minLength": 1, "maxLength": 512 },
+        "dedupKey": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "imported_at": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "modelKey": { "type": "string", "maxLength": 300 },
+        "orderKey": { "type": "string", "maxLength": 300 },
+        "barcodeKey": { "type": "string", "maxLength": 256 },
+        "matched_repair_id": { "type": ["integer", "null"], "minimum": 1 },
+        "matched_repair": { "type": ["object", "null"] },
+        "activation_slot": { "type": ["string", "null"], "maxLength": 32 },
+        "repair_slot": { "type": ["string", "null"], "maxLength": 32 },
+        "age_slot": { "type": ["string", "null"], "maxLength": 32 },
+        "barcode_1": { "type": ["string", "null"], "maxLength": 32767 },
+        "barcode_2": { "type": ["string", "null"], "maxLength": 32767 },
+        "model": { "type": ["string", "null"], "maxLength": 32767 },
+        "color": { "type": ["string", "null"], "maxLength": 32767 },
+        "phone_number": { "type": ["string", "null"], "maxLength": 32767 },
+        "registration_date": { "type": ["string", "null"], "maxLength": 32767 },
+        "warranty_months": { "type": ["string", "null"], "maxLength": 32767 },
+        "validity_date": { "type": ["string", "null"], "maxLength": 32767 },
+        "warranty": { "type": ["string", "null"], "maxLength": 32767 },
+        "orders": { "type": ["string", "null"], "maxLength": 32767 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "seqId", "source_hash", "source_path", "source_row", "filenameLower", "dedupKey",
+        "imported_at", "modelKey", "orderKey", "barcodeKey", "matched_repair_id", "matched_repair",
+        "activation_slot", "repair_slot", "age_slot",
+        "barcode_1", "barcode_2", "model", "color", "phone_number", "registration_date",
+        "warranty_months", "validity_date", "warranty", "orders",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "ReplacementRecord": {
+      "title": "ReplacementRecord",
+      "description": "Imported replacement row stored in the Replacement Table (all 40 replacementFields)",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "seqId": { "type": "integer", "minimum": 1 },
+        "source_hash": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "source_path": { "type": "string", "minLength": 1, "maxLength": 1500 },
+        "source_sheet": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "source_row": { "type": "integer", "minimum": 2, "maximum": 1048576 },
+        "filenameLower": { "type": "string", "minLength": 1, "maxLength": 512 },
+        "dedupKey": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "imported_at": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "modelKey": { "type": "string", "maxLength": 300 },
+        "service_center": { "type": ["string", "null"], "maxLength": 32767 },
+        "sr_no": { "type": ["string", "null"], "maxLength": 32767 },
+        "customer_type": { "type": ["string", "null"], "maxLength": 32767 },
+        "created_date": { "type": ["string", "null"], "maxLength": 32767 },
+        "customer_name": { "type": ["string", "null"], "maxLength": 32767 },
+        "model": { "type": ["string", "null"], "maxLength": 32767 },
+        "barcode": { "type": ["string", "null"], "maxLength": 32767 },
+        "warranty_status": { "type": ["string", "null"], "maxLength": 32767 },
+        "display_product": { "type": ["string", "null"], "maxLength": 32767 },
+        "production_date": { "type": ["string", "null"], "maxLength": 32767 },
+        "factory_delivery_date": { "type": ["string", "null"], "maxLength": 32767 },
+        "sales_date": { "type": ["string", "null"], "maxLength": 32767 },
+        "qc_end_date": { "type": ["string", "null"], "maxLength": 32767 },
+        "technician": { "type": ["string", "null"], "maxLength": 32767 },
+        "se_name": { "type": ["string", "null"], "maxLength": 32767 },
+        "used_spare_parts": { "type": ["string", "null"], "maxLength": 32767 },
+        "problems": { "type": ["string", "null"], "maxLength": 32767 },
+        "expert_found_problems": { "type": ["string", "null"], "maxLength": 32767 },
+        "solution": { "type": ["string", "null"], "maxLength": 32767 },
+        "customer_comments": { "type": ["string", "null"], "maxLength": 32767 },
+        "se_remarks": { "type": ["string", "null"], "maxLength": 32767 },
+        "days_service_to_sale": { "type": ["string", "null"], "maxLength": 32767 },
+        "days_assign_to_qc": { "type": ["string", "null"], "maxLength": 32767 },
+        "days_delivery_to_service": { "type": ["string", "null"], "maxLength": 32767 },
+        "product": { "type": ["string", "null"], "maxLength": 32767 },
+        "product_grade": { "type": ["string", "null"], "maxLength": 32767 },
+        "grade_fault": { "type": ["string", "null"], "maxLength": 32767 },
+        "order_no": { "type": ["string", "null"], "maxLength": 32767 },
+        "product_receive_date": { "type": ["string", "null"], "maxLength": 32767 },
+        "remarks": { "type": ["string", "null"], "maxLength": 32767 },
+        "service_expert": { "type": ["string", "null"], "maxLength": 32767 },
+        "service_status": { "type": ["string", "null"], "maxLength": 32767 },
+        "approval_status": { "type": ["string", "null"], "maxLength": 32767 },
+        "approval_date": { "type": ["string", "null"], "maxLength": 32767 },
+        "action_date": { "type": ["string", "null"], "maxLength": 32767 },
+        "price": { "type": ["string", "null"], "maxLength": 32767 },
+        "days_after_activation": { "type": ["string", "null"], "maxLength": 32767 },
+        "item_name": { "type": ["string", "null"], "maxLength": 32767 },
+        "new_imei": { "type": ["string", "null"], "maxLength": 32767 },
+        "replacement_type": { "type": ["string", "null"], "maxLength": 32767 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "seqId", "source_hash", "source_path", "source_sheet", "source_row",
+        "filenameLower", "dedupKey", "imported_at", "modelKey",
+        "service_center", "sr_no", "customer_type", "created_date", "customer_name", "model",
+        "barcode", "warranty_status", "display_product", "production_date", "factory_delivery_date",
+        "sales_date", "qc_end_date", "technician", "se_name", "used_spare_parts", "problems",
+        "expert_found_problems", "solution", "customer_comments", "se_remarks",
+        "days_service_to_sale", "days_assign_to_qc", "days_delivery_to_service",
+        "product", "product_grade", "grade_fault", "order_no", "product_receive_date", "remarks",
+        "service_expert", "service_status", "approval_status", "approval_date", "action_date",
+        "price", "days_after_activation", "item_name", "new_imei", "replacement_type",
+        "createdAt", "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Authenticated workspace owner profile"
+    },
+    "/users/{userId}/meta/workspace": {
+      "schema": { "$ref": "#/entities/WorkspaceMeta" },
+      "description": "Owner workspace counters, step update timestamps, storage stats, and autocomplete lists"
+    },
+    "/users/{userId}/meta/links": {
+      "schema": { "$ref": "#/entities/WorkspaceLinks" },
+      "description": "Owner saved external folder links such as Google Drive"
+    },
+    "/users/{userId}/meta/snapshotState": {
+      "schema": { "$ref": "#/entities/SnapshotState" },
+      "description": "Owner active report mode (snapshot vs local) and last loaded Google Drive snapshot metadata"
+    },
+    "/users/{userId}/meta/workflow": {
+      "schema": { "$ref": "#/entities/WorkflowSettingsDoc" },
+      "description": "Owner saved filters, merge/slot flags, and resumable job state"
+    },
+    "/users/{userId}/releaseDates/{releaseDateId}": {
+      "schema": { "$ref": "#/entities/ModelReleaseDate" },
+      "description": "Owner model release dates and phone type catalog"
+    },
+    "/users/{userId}/repairs/{repairId}": {
+      "schema": { "$ref": "#/entities/RepairRecord" },
+      "description": "Owner Repair Table records (imported and appended from replacements)"
+    },
+    "/users/{userId}/activations/{activationId}": {
+      "schema": { "$ref": "#/entities/ActivationRecord" },
+      "description": "Owner Activation Table records with merged repair snapshot and calculated slots"
+    },
+    "/users/{userId}/replacements/{replacementId}": {
+      "schema": { "$ref": "#/entities/ReplacementRecord" },
+      "description": "Owner Replacement Table records"
+    }
+  }
+}
