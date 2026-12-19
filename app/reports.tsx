@@ -46,8 +46,10 @@ import {
   DEFAULT_SNAPSHOT_FOLDER_NAME,
   getActiveReportSnapshot,
   loadCachedReportSnapshot,
+  mergeBaseAndRecentSnapshots,
   parseReportSnapshot,
   persistActiveReportSnapshot,
+  RECENT_SNAPSHOT_FILENAME,
   setActiveReportSnapshot,
   type ActiveDriveSnapshot,
   type ReportSnapshotV1,
@@ -633,18 +635,34 @@ export function Reports({
     setSnapshotNotice("");
     try {
       const listing = await withDriveToken((token) => listDriveSnapshotFiles(targetUrl, token));
-      const newest = listing.files[0];
-      if (!newest) {
+      const baseFile =
+        listing.files.find(
+          (file) => file.name.toLowerCase() === DEFAULT_SNAPSHOT_FILENAME.toLowerCase(),
+        ) ??
+        listing.files.find(
+          (file) => file.name.toLowerCase() !== RECENT_SNAPSHOT_FILENAME.toLowerCase(),
+        ) ??
+        listing.files[0];
+      const recentFile =
+        listing.files.find(
+          (file) => file.name.toLowerCase() === RECENT_SNAPSHOT_FILENAME.toLowerCase(),
+        ) ?? null;
+
+      if (!baseFile) {
         setSnapshotError(`No JSON snapshot files were found in "${listing.folderName}".`);
         return;
       }
 
-      if (
-        activeSnapshot &&
-        newest.id === activeSnapshot.fileId &&
-        newest.modifiedTime &&
-        newest.modifiedTime === activeSnapshot.modifiedTime
-      ) {
+      const baseUnchanged =
+        Boolean(activeSnapshot) &&
+        baseFile.id === activeSnapshot?.fileId &&
+        Boolean(baseFile.modifiedTime) &&
+        baseFile.modifiedTime === activeSnapshot?.modifiedTime;
+      const recentUnchanged =
+        (recentFile?.id ?? null) === (activeSnapshot?.recentFileId ?? null) &&
+        (recentFile?.modifiedTime ?? null) === (activeSnapshot?.recentModifiedTime ?? null);
+
+      if (baseUnchanged && recentUnchanged && activeSnapshot) {
         const confirmedEntry: ActiveDriveSnapshot = {
           ...activeSnapshot,
           folderName: listing.folderName || activeSnapshot.folderName,
@@ -653,38 +671,62 @@ export function Reports({
         setActiveReportSnapshot(uid, confirmedEntry);
         setSnapshotRevision((current) => current + 1);
         setSnapshotNotice(
-          `Already up to date · "${newest.name}" (modified ${formatDateTime(newest.modifiedTime)}).`,
+          recentFile
+            ? `Already up to date · "${baseFile.name}" + nightly "${recentFile.name}" (${formatDateTime(recentFile.modifiedTime)}).`
+            : `Already up to date · "${baseFile.name}" (modified ${formatDateTime(baseFile.modifiedTime)}).`,
         );
         return;
       }
 
-      const rawJson = await withDriveToken((token) => downloadDriveSnapshotJson(newest.id, token));
-      const parsed = parseReportSnapshot(rawJson);
+      const [baseRawJson, recentRawJson] = await withDriveToken((token) =>
+        Promise.all([
+          downloadDriveSnapshotJson(baseFile.id, token),
+          recentFile && recentFile.id !== baseFile.id
+            ? downloadDriveSnapshotJson(recentFile.id, token)
+            : Promise.resolve(null),
+        ]),
+      );
+
+      const baseParsed = parseReportSnapshot(baseRawJson);
+      const recentParsed = recentRawJson ? parseReportSnapshot(recentRawJson) : null;
+      const mergedResult = recentParsed
+        ? mergeBaseAndRecentSnapshots(baseParsed, recentParsed)
+        : null;
+      const finalSnapshot = mergedResult ? mergedResult.snapshot : baseParsed;
       const folderName = listing.folderName || DEFAULT_SNAPSHOT_FOLDER_NAME;
+
       const entry: ActiveDriveSnapshot = {
-        fileId: newest.id,
-        fileName: newest.name,
+        fileId: baseFile.id,
+        fileName: baseFile.name,
         folderName,
-        modifiedTime: newest.modifiedTime,
-        snapshot: parsed,
+        modifiedTime: baseFile.modifiedTime,
+        snapshot: finalSnapshot,
         source: "drive",
+        recentFileId: recentParsed && recentFile ? recentFile.id : null,
+        recentFileName: recentParsed && recentFile ? recentFile.name : null,
+        recentModifiedTime: recentParsed && recentFile ? recentFile.modifiedTime : null,
+        recentGeneratedAt: recentParsed ? recentParsed.generatedAt : null,
+        recentModelsCount: recentParsed ? recentParsed.models.length : null,
+        overlapReplacedCount: mergedResult ? mergedResult.overlapReplacedCount : null,
       };
       await persistActiveReportSnapshot(uid, entry);
       const nextState: SavedSnapshotState = {
         reportMode: "snapshot",
-        fileId: newest.id,
-        fileName: newest.name,
+        fileId: baseFile.id,
+        fileName: baseFile.name,
         folderName,
-        modifiedTime: newest.modifiedTime,
+        modifiedTime: baseFile.modifiedTime,
       };
       saveSnapshotStateToFirestore(uid, nextState).catch(() => {});
       setSavedSnapshotState(nextState);
-      if (parsed.years.length && !parsed.years.some((y) => selectedYears.includes(y))) {
-        setSelectedYears([parsed.years[0]]);
+      if (finalSnapshot.years.length && !finalSnapshot.years.some((y) => selectedYears.includes(y))) {
+        setSelectedYears([finalSnapshot.years[0]]);
       }
       setSnapshotRevision((current) => current + 1);
       setSnapshotNotice(
-        `Updated from Google Drive · "${newest.name}" (${numbers.format(parsed.models.length)} models).`,
+        recentParsed && recentFile
+          ? `Merged "${baseFile.name}" + nightly "${recentFile.name}" (built ${formatDateTime(recentParsed.generatedAt)}) · ${numbers.format(finalSnapshot.models.length)} models${mergedResult && mergedResult.overlapReplacedCount > 0 ? ` · replaced ${numbers.format(mergedResult.overlapReplacedCount)} overlapping rows` : ""}.`
+          : `Updated from Google Drive · "${baseFile.name}" (${numbers.format(finalSnapshot.models.length)} models).`,
       );
     } catch (error) {
       setSnapshotError(
@@ -815,12 +857,25 @@ export function Reports({
             ) : activeSnapshot ? (
               <p className="snapshot-active-banner" role="status">
                 Viewing Drive snapshot <strong>{activeSnapshot.fileName}</strong> from folder{" "}
-                <strong>{activeSnapshot.folderName}</strong> · built{" "}
-                {formatDateTime(activeSnapshot.snapshot.generatedAt)} (
-                {activeSnapshot.snapshot.generatedBy === "google-apps-script"
-                  ? "Nightly Apps Script"
-                  : "Web App"}
-                ) · {numbers.format(activeSnapshot.snapshot.sourceCounts.models)} models ·{" "}
+                <strong>{activeSnapshot.folderName}</strong> ·{" "}
+                {activeSnapshot.recentGeneratedAt ? (
+                  <>
+                    merged with nightly <strong>{activeSnapshot.recentFileName ?? RECENT_SNAPSHOT_FILENAME}</strong>{" "}
+                    (last updated {formatDateTime(activeSnapshot.recentGeneratedAt)})
+                    {typeof activeSnapshot.overlapReplacedCount === "number" && activeSnapshot.overlapReplacedCount > 0
+                      ? ` · ${numbers.format(activeSnapshot.overlapReplacedCount)} overlapping rows replaced`
+                      : ""}
+                  </>
+                ) : (
+                  <>
+                    built {formatDateTime(activeSnapshot.snapshot.generatedAt)} (
+                    {activeSnapshot.snapshot.generatedBy === "google-apps-script"
+                      ? "Nightly Apps Script"
+                      : "Web App"}
+                    )
+                  </>
+                )}{" "}
+                · {numbers.format(activeSnapshot.snapshot.sourceCounts.models)} models ·{" "}
                 {activeSnapshot.source === "cached" ? "Restored from local cache" : "Synced from Drive"}
               </p>
             ) : awaitingSnapshotReconnect ? (

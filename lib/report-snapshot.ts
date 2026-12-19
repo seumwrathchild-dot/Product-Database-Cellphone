@@ -15,6 +15,7 @@ import { parseMonthlyReportTables, type MonthlyReportTables } from "./monthly-re
 
 export const DEFAULT_SNAPSHOT_FOLDER_NAME = "Product Database Snapshots";
 export const DEFAULT_SNAPSHOT_FILENAME = "product-database-snapshot.json";
+export const RECENT_SNAPSHOT_FILENAME = "product-database-recent-snapshot.json";
 
 export type SnapshotMatchedActivationTuple = [
   activationSlot: string | null,
@@ -69,6 +70,12 @@ export type ActiveDriveSnapshot = {
   modifiedTime: string | null;
   snapshot: ReportSnapshotV1;
   source?: "cached" | "drive";
+  recentFileId?: string | null;
+  recentFileName?: string | null;
+  recentModifiedTime?: string | null;
+  recentGeneratedAt?: string | null;
+  recentModelsCount?: number | null;
+  overlapReplacedCount?: number | null;
 };
 
 const activeSnapshots = new Map<string, ActiveDriveSnapshot>();
@@ -89,6 +96,12 @@ export async function persistActiveReportSnapshot(uid: string, entry: ActiveDriv
     folderName: entry.folderName,
     modifiedTime: entry.modifiedTime,
     snapshot: entry.snapshot,
+    recentFileId: entry.recentFileId ?? null,
+    recentFileName: entry.recentFileName ?? null,
+    recentModifiedTime: entry.recentModifiedTime ?? null,
+    recentGeneratedAt: entry.recentGeneratedAt ?? null,
+    recentModelsCount: entry.recentModelsCount ?? null,
+    overlapReplacedCount: entry.overlapReplacedCount ?? null,
   });
 }
 
@@ -111,6 +124,12 @@ export async function loadCachedReportSnapshot(uid: string): Promise<ActiveDrive
       modifiedTime: typeof cached.modifiedTime === "string" ? cached.modifiedTime : null,
       snapshot: validated,
       source: "cached",
+      recentFileId: typeof cached.recentFileId === "string" ? cached.recentFileId : null,
+      recentFileName: typeof cached.recentFileName === "string" ? cached.recentFileName : null,
+      recentModifiedTime: typeof cached.recentModifiedTime === "string" ? cached.recentModifiedTime : null,
+      recentGeneratedAt: typeof cached.recentGeneratedAt === "string" ? cached.recentGeneratedAt : null,
+      recentModelsCount: typeof cached.recentModelsCount === "number" ? cached.recentModelsCount : null,
+      overlapReplacedCount: typeof cached.overlapReplacedCount === "number" ? cached.overlapReplacedCount : null,
     };
   } catch {
     return null;
@@ -486,5 +505,240 @@ export function queryReturnDetailsFromSnapshot(
   return {
     rows: slice,
     next: nextOffset < filtered.length ? String(nextOffset) : null,
+  };
+}
+
+function normalizeSourceFileKey(sourcePath: string | null | undefined): string {
+  if (!sourcePath) return "";
+  const cleaned = sourcePath.trim().replace(/\\/g, "/").toLowerCase();
+  const parts = cleaned.split("/").filter(Boolean);
+  if (parts.length >= 2) {
+    return `${parts[parts.length - 2]}/${parts[parts.length - 1]}`;
+  }
+  return parts[parts.length - 1] ?? "";
+}
+
+function sortReturnRowsDesc(rows: ReturnDetailRow[]): ReturnDetailRow[] {
+  return [...rows].sort((a, b) => {
+    const da = (
+      (a.created_date ?? "").trim() ||
+      (a.record_type === "Replacement" ? (a.action_date ?? "").trim() || (a.product_receive_date ?? "").trim() : (a.qc_end_date ?? "").trim())
+    ).slice(0, 40);
+    const db = (
+      (b.created_date ?? "").trim() ||
+      (b.record_type === "Replacement" ? (b.action_date ?? "").trim() || (b.product_receive_date ?? "").trim() : (b.qc_end_date ?? "").trim())
+    ).slice(0, 40);
+    if (da !== db) return da > db ? -1 : 1;
+    const ka = a.record_type === "Replacement" ? 1 : 0;
+    const kb = b.record_type === "Replacement" ? 1 : 0;
+    if (kb !== ka) return kb - ka;
+    return (b.id ?? 0) - (a.id ?? 0);
+  });
+}
+
+function mergeGroupTotals(
+  base: [string, number][],
+  recent: [string, number][],
+): [string, number][] {
+  const map = new Map<string, number>();
+  for (const [k, v] of base) map.set(k, (map.get(k) ?? 0) + v);
+  for (const [k, v] of recent) map.set(k, (map.get(k) ?? 0) + v);
+  return Array.from(map.entries());
+}
+
+function mergeHandsetAgeReports(base: HandsetAgeReport, recent: HandsetAgeReport): HandsetAgeReport {
+  const lastMonth = Math.max(base.lastMonth || 1, recent.lastMonth || 1);
+  const map = new Map<string, HandsetAgeReport["cohorts"][number]>();
+  for (const c of base.cohorts) {
+    const key = "activationMonth" in c ? `m:${c.activationMonth}` : `o:${c.order.toLowerCase()}`;
+    map.set(key, { ...c, repairs: { ...c.repairs } });
+  }
+  for (const c of recent.cohorts) {
+    const key = "activationMonth" in c ? `m:${c.activationMonth}` : `o:${c.order.toLowerCase()}`;
+    const existing = map.get(key);
+    if (!existing) {
+      map.set(key, { ...c, repairs: { ...c.repairs } });
+    } else {
+      const repairs = { ...existing.repairs };
+      for (const [m, count] of Object.entries(c.repairs)) {
+        const num = Number(m);
+        repairs[num] = (repairs[num] ?? 0) + count;
+      }
+      map.set(key, {
+        ...existing,
+        activated: existing.activated + c.activated,
+        repairs,
+      });
+    }
+  }
+  const cohorts = Array.from(map.values());
+  cohorts.sort((a, b) => {
+    if ("activationMonth" in a && "activationMonth" in b) return a.activationMonth - b.activationMonth;
+    return 0;
+  });
+  return { lastMonth, cohorts };
+}
+
+export type MergedSnapshotResult = {
+  snapshot: ReportSnapshotV1;
+  overlapReplacedCount: number;
+  overlapFileKeys: string[];
+};
+
+export function mergeBaseAndRecentSnapshots(
+  base: ReportSnapshotV1,
+  recent: ReportSnapshotV1,
+): MergedSnapshotResult {
+  // Collect normalized "<year>/<filename>" keys present in the recent 2-month snapshot.
+  const recentFileKeys = new Set<string>();
+  for (const m of recent.models) {
+    for (const r of m.returnRows) {
+      const key = normalizeSourceFileKey(r.source_path);
+      if (key) recentFileKeys.add(key);
+    }
+  }
+
+  const baseByKey = new Map<string, SnapshotModelEntry>();
+  for (const m of base.models) baseByKey.set(m.modelKey, m);
+  const recentByKey = new Map<string, SnapshotModelEntry>();
+  for (const m of recent.models) recentByKey.set(m.modelKey, m);
+
+  // Detect whether base already overlaps any file covered by recent.
+  let overlapReplacedCount = 0;
+  const removedRepairsByModel = new Map<string, number>();
+  const removedReplacementsByModel = new Map<string, number>();
+  if (recentFileKeys.size > 0) {
+    for (const m of base.models) {
+      for (const r of m.returnRows) {
+        const key = normalizeSourceFileKey(r.source_path);
+        if (key && recentFileKeys.has(key)) {
+          overlapReplacedCount++;
+          if (r.record_type === "Replacement") {
+            removedReplacementsByModel.set(
+              m.modelKey,
+              (removedReplacementsByModel.get(m.modelKey) ?? 0) + 1,
+            );
+          } else {
+            removedRepairsByModel.set(
+              m.modelKey,
+              (removedRepairsByModel.get(m.modelKey) ?? 0) + 1,
+            );
+          }
+        }
+      }
+    }
+  }
+  const hasOverlap = overlapReplacedCount > 0;
+
+  const allKeys = new Set<string>([...baseByKey.keys(), ...recentByKey.keys()]);
+  const mergedModels: SnapshotModelEntry[] = [];
+  let totalRepairs = 0;
+  let totalReplacements = 0;
+  let totalActivations = 0;
+
+  for (const mk of allKeys) {
+    const b = baseByKey.get(mk);
+    const r = recentByKey.get(mk);
+    if (!b && r) {
+      mergedModels.push(r);
+      totalRepairs += r.repairs;
+      totalReplacements += r.replacements;
+      totalActivations += r.activated;
+      continue;
+    }
+    if (b && !r) {
+      mergedModels.push(b);
+      totalRepairs += b.repairs;
+      totalReplacements += b.replacements;
+      totalActivations += b.activated;
+      continue;
+    }
+    if (!b || !r) continue;
+
+    // Zero-overlap returnRows: strip any row from base belonging to files refreshed by recent.
+    const keptBaseRows =
+      recentFileKeys.size > 0
+        ? b.returnRows.filter((row) => !recentFileKeys.has(normalizeSourceFileKey(row.source_path)))
+        : b.returnRows;
+    const mergedRows = sortReturnRowsDesc([...keptBaseRows, ...r.returnRows]);
+
+    const remRep = removedRepairsByModel.get(mk) ?? 0;
+    const remRepl = removedReplacementsByModel.get(mk) ?? 0;
+    const repairs = Math.max(0, b.repairs - remRep) + r.repairs;
+    const replacements = Math.max(0, b.replacements - remRepl) + r.replacements;
+
+    // Recompute top-10 problem & spare-part rankings from the zero-overlap combined rows.
+    const srRows = mergedRows.filter((row) => (row.sr_no ?? "").trim() !== "");
+    const problems = computeSnapshotRankings(srRows, "problems", "").slice(0, 10);
+    const parts = computeSnapshotRankings(srRows, "parts", "").slice(0, 10);
+
+    // Avoid double-counting activations/cohorts when base already overlaps recent's months.
+    const activated = hasOverlap ? b.activated : b.activated + r.activated;
+    const activationBarcodeTotal = hasOverlap
+      ? b.activationBarcodeTotal
+      : b.activationBarcodeTotal + r.activationBarcodeTotal;
+    const handsetAgeByMonth = hasOverlap
+      ? b.handsetAgeByMonth
+      : mergeHandsetAgeReports(b.handsetAgeByMonth, r.handsetAgeByMonth);
+    const handsetAgeByOrder = hasOverlap
+      ? b.handsetAgeByOrder
+      : mergeHandsetAgeReports(b.handsetAgeByOrder, r.handsetAgeByOrder);
+    const activationGroupTotalsByMonth = hasOverlap
+      ? b.activationGroupTotalsByMonth
+      : mergeGroupTotals(b.activationGroupTotalsByMonth, r.activationGroupTotalsByMonth);
+    const activationGroupTotalsByOrder = hasOverlap
+      ? b.activationGroupTotalsByOrder
+      : mergeGroupTotals(b.activationGroupTotalsByOrder, r.activationGroupTotalsByOrder);
+    const matchedRepairActivations = hasOverlap
+      ? b.matchedRepairActivations
+      : [...b.matchedRepairActivations, ...r.matchedRepairActivations];
+
+    mergedModels.push({
+      model: b.model || r.model,
+      modelKey: mk,
+      releaseDate: b.releaseDate || r.releaseDate,
+      phoneType: b.phoneType ?? r.phoneType ?? null,
+      activated,
+      repairs,
+      replacements,
+      handsetAgeByMonth,
+      handsetAgeByOrder,
+      activationBarcodeTotal,
+      srTotal: srRows.length,
+      problems,
+      parts,
+      activationGroupTotalsByMonth,
+      activationGroupTotalsByOrder,
+      matchedRepairActivations,
+      returnRows: mergedRows,
+    });
+    totalRepairs += repairs;
+    totalReplacements += replacements;
+    totalActivations += activated;
+  }
+
+  mergedModels.sort((a, b) => compareNoCaseAsc(a.model, b.model));
+  const years = Array.from(new Set([...base.years, ...recent.years])).sort((a, b) =>
+    b.localeCompare(a),
+  );
+
+  return {
+    snapshot: {
+      schemaVersion: 1,
+      generatedAt: recent.generatedAt > base.generatedAt ? recent.generatedAt : base.generatedAt,
+      generatedBy: recent.generatedBy,
+      slotsUpdatedAt: recent.slotsUpdatedAt ?? base.slotsUpdatedAt,
+      sourceCounts: {
+        repairs: totalRepairs,
+        activations: totalActivations,
+        replacements: totalReplacements,
+        models: mergedModels.length,
+      },
+      years,
+      models: mergedModels,
+      monthlyTables: base.monthlyTables ?? recent.monthlyTables,
+    },
+    overlapReplacedCount,
+    overlapFileKeys: Array.from(recentFileKeys).sort(),
   };
 }
