@@ -159,18 +159,93 @@ export function extractYearMonth(
 }
 
 const KNOWN_SERIES_PREFIXES: readonly [RegExp, string][] = [
-  [/^walpad/i, "Walpad"],
+  [/^walpad/i, "WALPAD"],
   [/^primo\b/i, "Primo"],
   [/^olvio\b/i, "Olvio"],
   [/^axino\b/i, "Axino"],
+  [/^a(?:1100|2500|2700|7700)\b/i, "Axino"],
+  [/^i(?:500|700)\b/i, "Axino"],
+  [/^x300\b/i, "Axino"],
   [/^nexg\b/i, "NEXG"],
+  [/^n(?:27|28|75|76|77)\b/i, "NEXG"],
+  [/^z3\b/i, "ZenX"],
   [/^orbit\b/i, "Orbit"],
   [/^xanon\b/i, "Xanon"],
-  [/^zenx\b/i, "ZENX"],
+  [/^x(?:1|2|22|50)\b/i, "Xanon"],
+  [/^zenx\b/i, "ZenX"],
   [/^hello\b/i, "Hello"],
-  [/^xboom\b/i, "Xboom"],
-  [/^xplay\b/i, "Xplay"],
+  [/^xboom\b/i, "Axion"],
+  [/^xplay\b/i, "Axion"],
 ];
+
+export const LEGACY_SERIES_REMAP: Readonly<Record<string, string>> = {
+  "N-Series": "NEXG",
+  "Z-Series": "ZenX",
+  "I-Series": "Axino",
+  "A-Series": "Axino",
+  "Walpad": "WALPAD",
+  "ZENX": "ZenX",
+  "Xboom": "Axion",
+  "Xplay": "Axion",
+};
+
+function mergeMatrixTables(target: MonthlyMatrixTable, source: MonthlyMatrixTable): MonthlyMatrixTable {
+  const byYear = new Map<string, number[]>();
+  for (const row of target.rows) byYear.set(row.year, [...row.months]);
+  for (const row of source.rows) {
+    const existing = byYear.get(row.year) ?? [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    for (let i = 0; i < 12; i++) existing[i] += row.months[i] ?? 0;
+    byYear.set(row.year, existing);
+  }
+  const years = [...byYear.keys()].sort((a, b) => b.localeCompare(a));
+  const totals = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+  let grandTotal = 0;
+  const rows: YearMonthRow[] = years.map((year) => {
+    const months = byYear.get(year)!;
+    let total = 0;
+    for (let i = 0; i < 12; i++) {
+      totals[i] += months[i];
+      total += months[i];
+    }
+    grandTotal += total;
+    return { year, months, total };
+  });
+  return {
+    rows,
+    totals,
+    grandTotal,
+    undatedCount: (target.undatedCount ?? 0) + (source.undatedCount ?? 0),
+  };
+}
+
+export function remapSeriesList(seriesList: readonly SeriesMonthlyEntry[]): SeriesMonthlyEntry[] {
+  const merged = new Map<string, SeriesMonthlyEntry>();
+  for (const entry of seriesList) {
+    const canonical = LEGACY_SERIES_REMAP[entry.series] ?? entry.series;
+    const prev = merged.get(canonical);
+    if (!prev) {
+      merged.set(canonical, {
+        series: canonical,
+        repair: entry.repair,
+        replacement: entry.replacement,
+        activation: entry.activation,
+        grandTotal: entry.grandTotal,
+      });
+    } else {
+      const repair = mergeMatrixTables(prev.repair, entry.repair);
+      const replacement = mergeMatrixTables(prev.replacement, entry.replacement);
+      const activation = mergeMatrixTables(prev.activation, entry.activation);
+      merged.set(canonical, {
+        series: canonical,
+        repair,
+        replacement,
+        activation,
+        grandTotal: repair.grandTotal + replacement.grandTotal + activation.grandTotal,
+      });
+    }
+  }
+  return [...merged.values()].sort((a, b) => b.grandTotal - a.grandTotal || a.series.localeCompare(b.series));
+}
 
 export function extractModelSeries(
   model: string | null | undefined,

@@ -8,6 +8,7 @@ import {
   exportMonthlyMatrixCsv,
   exportSeriesMonthlyCsv,
   MONTH_LABELS,
+  remapSeriesList,
   type MonthlyMatrixTable,
   type MonthlyReportTables,
   type SeriesMonthlyEntry,
@@ -178,17 +179,22 @@ function SeriesWisePanel({ tables }: { tables: MonthlyReportTables }) {
   const [selectedSeries, setSelectedSeries] = useState<string>("all");
   const [selectedYear, setSelectedYear] = useState<string>("all");
 
+  const remappedSeriesList = useMemo(
+    () => remapSeriesList(tables.seriesList),
+    [tables.seriesList],
+  );
+
   const effectiveSeries =
-    selectedSeries !== "all" && !tables.seriesList.some((s) => s.series === selectedSeries)
+    selectedSeries !== "all" && !remappedSeriesList.some((s) => s.series === selectedSeries)
       ? "all"
       : selectedSeries;
   const effectiveYear =
     selectedYear !== "all" && !tables.allYears.includes(selectedYear) ? "all" : selectedYear;
 
   const filteredSeries = useMemo(() => {
-    if (effectiveSeries === "all") return tables.seriesList;
-    return tables.seriesList.filter((s) => s.series === effectiveSeries);
-  }, [tables.seriesList, effectiveSeries]);
+    if (effectiveSeries === "all") return remappedSeriesList;
+    return remappedSeriesList.filter((s) => s.series === effectiveSeries);
+  }, [remappedSeriesList, effectiveSeries]);
 
   const { rows, footerRows } = useMemo(() => {
     const out: FlatSeriesRow[] = [];
@@ -308,11 +314,11 @@ function SeriesWisePanel({ tables }: { tables: MonthlyReportTables }) {
           <h2 id="series-monthly-table-heading">4. Series-wise Repair, Replacement and Activation</h2>
           <p className="monthly-table-meta">
             <span>Grouped by model series with years in rows and months in columns</span>
-            {tables.seriesList.length > 0 && (
+            {remappedSeriesList.length > 0 && (
               <>
                 <span aria-hidden="true">·</span>
                 <span>
-                  {numbers.format(filteredSeries.length)} of {numbers.format(tables.seriesList.length)} series
+                  {numbers.format(filteredSeries.length)} of {numbers.format(remappedSeriesList.length)} series
                 </span>
               </>
             )}
@@ -354,8 +360,8 @@ function SeriesWisePanel({ tables }: { tables: MonthlyReportTables }) {
               value={effectiveSeries}
               onChange={(event) => setSelectedSeries(event.target.value)}
             >
-              <option value="all">All series ({numbers.format(tables.seriesList.length)})</option>
-              {tables.seriesList.map((entry) => (
+              <option value="all">All series ({numbers.format(remappedSeriesList.length)})</option>
+              {remappedSeriesList.map((entry) => (
                 <option key={entry.series} value={entry.series}>
                   {entry.series} ({numbers.format(entry.grandTotal)})
                 </option>
@@ -410,7 +416,7 @@ function SeriesWisePanel({ tables }: { tables: MonthlyReportTables }) {
                 <td colSpan={columnCount}>
                   <div className="report-empty">
                     <p role="status">
-                      {tables.seriesList.length === 0
+                      {remappedSeriesList.length === 0
                         ? "No dated Repair, Replacement, or Activation records are loaded yet."
                         : "No rows match the selected series, year, and metric filters."}
                     </p>
