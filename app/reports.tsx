@@ -696,7 +696,8 @@ export function Reports({
         Boolean(activeSnapshot) &&
         baseFile.id === activeSnapshot?.fileId &&
         Boolean(baseFile.modifiedTime) &&
-        baseFile.modifiedTime === activeSnapshot?.modifiedTime;
+        baseFile.modifiedTime === activeSnapshot?.modifiedTime &&
+        activeSnapshot?.mergeVersion === 2;
       const recentUnchanged =
         (recentFile?.id ?? null) === (activeSnapshot?.recentFileId ?? null) &&
         (recentFile?.modifiedTime ?? null) === (activeSnapshot?.recentModifiedTime ?? null);
@@ -747,6 +748,7 @@ export function Reports({
         recentGeneratedAt: recentParsed ? recentParsed.generatedAt : null,
         recentModelsCount: recentParsed ? recentParsed.models.length : null,
         overlapReplacedCount: mergedResult ? mergedResult.overlapReplacedCount : null,
+        mergeVersion: 2,
       };
       await persistActiveReportSnapshot(uid, entry);
       const nextState: SavedSnapshotState = {

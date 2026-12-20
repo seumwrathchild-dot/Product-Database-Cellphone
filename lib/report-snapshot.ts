@@ -11,7 +11,15 @@ import { rankingFilter, type RankingKind, type ReturnFilters } from "./report-re
 import { returnDetailPageSize, type ReturnDetailRow, type ReturnDetailsPage } from "./return-details";
 import type { ReturnRanking, ReturnRankingsReport } from "./return-rankings";
 import { loadCachedSnapshotFromIdb, saveCachedSnapshotToIdb } from "./local-workbook-store";
-import { parseMonthlyReportTables, type MonthlyReportTables } from "./monthly-report-tables";
+import {
+  extractModelSeries,
+  parseMonthlyReportTables,
+  type MonthlyMatrixTable,
+  type MonthlyReportTables,
+  type SeriesMonthlyEntry,
+  type YearMonthRow,
+} from "./monthly-report-tables";
+import { importedCalendarDate, resolveRepairCreatedDate } from "./repair-created-date";
 
 export const DEFAULT_SNAPSHOT_FOLDER_NAME = "Product Database Snapshots";
 export const DEFAULT_SNAPSHOT_FILENAME = "product-database-snapshot.json";
@@ -76,6 +84,7 @@ export type ActiveDriveSnapshot = {
   recentGeneratedAt?: string | null;
   recentModelsCount?: number | null;
   overlapReplacedCount?: number | null;
+  mergeVersion?: number | null;
 };
 
 const activeSnapshots = new Map<string, ActiveDriveSnapshot>();
@@ -102,6 +111,7 @@ export async function persistActiveReportSnapshot(uid: string, entry: ActiveDriv
     recentGeneratedAt: entry.recentGeneratedAt ?? null,
     recentModelsCount: entry.recentModelsCount ?? null,
     overlapReplacedCount: entry.overlapReplacedCount ?? null,
+    mergeVersion: entry.mergeVersion ?? null,
   });
 }
 
@@ -130,6 +140,7 @@ export async function loadCachedReportSnapshot(uid: string): Promise<ActiveDrive
       recentGeneratedAt: typeof cached.recentGeneratedAt === "string" ? cached.recentGeneratedAt : null,
       recentModelsCount: typeof cached.recentModelsCount === "number" ? cached.recentModelsCount : null,
       overlapReplacedCount: typeof cached.overlapReplacedCount === "number" ? cached.overlapReplacedCount : null,
+      mergeVersion: typeof cached.mergeVersion === "number" ? cached.mergeVersion : null,
     };
   } catch {
     return null;
@@ -579,6 +590,160 @@ function mergeHandsetAgeReports(base: HandsetAgeReport, recent: HandsetAgeReport
   return { lastMonth, cohorts };
 }
 
+function extractYearMonthSimple(value: string | null | undefined): { year: string; monthIndex: number } | null {
+  if (!value) return null;
+  const iso = importedCalendarDate(value.trim());
+  if (!iso) return null;
+  const year = iso.slice(0, 4);
+  const monthIndex = Number(iso.slice(5, 7)) - 1;
+  if (monthIndex < 0 || monthIndex > 11) return null;
+  return { year, monthIndex };
+}
+
+function finalizeSimpleMatrix(
+  byYear: Map<string, number[]>,
+  undatedCount: number,
+): MonthlyMatrixTable {
+  const years = [...byYear.keys()].sort((a, b) => b.localeCompare(a));
+  const totals = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+  let grandTotal = 0;
+  const rows: YearMonthRow[] = years.map((year) => {
+    const months = byYear.get(year)!;
+    let total = 0;
+    for (let i = 0; i < 12; i++) {
+      totals[i] += months[i];
+      total += months[i];
+    }
+    grandTotal += total;
+    return { year, months: [...months], total };
+  });
+  return { rows, totals, grandTotal, undatedCount };
+}
+
+function emptySimpleMatrix(): MonthlyMatrixTable {
+  return {
+    rows: [],
+    totals: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    grandTotal: 0,
+    undatedCount: 0,
+  };
+}
+
+function rebuildMonthlyTablesWithMergedRows(
+  mergedModels: readonly SnapshotModelEntry[],
+  fallbackTables: MonthlyReportTables | undefined,
+): MonthlyReportTables {
+  const repairByYear = new Map<string, number[]>();
+  const replByYear = new Map<string, number[]>();
+  let repairUndated = 0;
+  let replUndated = 0;
+
+  const seriesRepair = new Map<string, { byYear: Map<string, number[]>; undated: number }>();
+  const seriesRepl = new Map<string, { byYear: Map<string, number[]>; undated: number }>();
+
+  const bump = (map: Map<string, number[]>, ym: { year: string; monthIndex: number }) => {
+    let arr = map.get(ym.year);
+    if (!arr) {
+      arr = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+      map.set(ym.year, arr);
+    }
+    arr[ym.monthIndex] += 1;
+  };
+  const getSeriesAcc = (
+    container: Map<string, { byYear: Map<string, number[]>; undated: number }>,
+    series: string,
+  ) => {
+    let entry = container.get(series);
+    if (!entry) {
+      entry = { byYear: new Map(), undated: 0 };
+      container.set(series, entry);
+    }
+    return entry;
+  };
+
+  for (const m of mergedModels) {
+    const series = extractModelSeries(m.model);
+    for (const row of m.returnRows) {
+      if (row.record_type === "Replacement") {
+        const ym =
+          extractYearMonthSimple(row.created_date) ??
+          extractYearMonthSimple(row.action_date) ??
+          extractYearMonthSimple(row.product_receive_date) ??
+          extractYearMonthSimple(row.approval_date);
+        const sAcc = getSeriesAcc(seriesRepl, series);
+        if (!ym) {
+          replUndated += 1;
+          sAcc.undated += 1;
+        } else {
+          bump(replByYear, ym);
+          bump(sAcc.byYear, ym);
+        }
+      } else {
+        const resolved = resolveRepairCreatedDate(row.created_date, row.sr_no);
+        const ym =
+          extractYearMonthSimple(resolved.value) ??
+          extractYearMonthSimple(row.qc_end_date);
+        const sAcc = getSeriesAcc(seriesRepair, series);
+        if (!ym) {
+          repairUndated += 1;
+          sAcc.undated += 1;
+        } else {
+          bump(repairByYear, ym);
+          bump(sAcc.byYear, ym);
+        }
+      }
+    }
+  }
+
+  const repair = finalizeSimpleMatrix(repairByYear, repairUndated);
+  const replacement = finalizeSimpleMatrix(replByYear, replUndated);
+  const activation = fallbackTables?.activation ?? emptySimpleMatrix();
+
+  const existingActBySeries = new Map<string, MonthlyMatrixTable>();
+  for (const s of fallbackTables?.seriesList ?? []) {
+    existingActBySeries.set(s.series, s.activation);
+  }
+
+  const allSeriesNames = new Set<string>([
+    ...seriesRepair.keys(),
+    ...seriesRepl.keys(),
+    ...existingActBySeries.keys(),
+  ]);
+  const seriesList: SeriesMonthlyEntry[] = [];
+  for (const series of allSeriesNames) {
+    const rAcc = seriesRepair.get(series);
+    const pAcc = seriesRepl.get(series);
+    const sRepair = rAcc ? finalizeSimpleMatrix(rAcc.byYear, rAcc.undated) : emptySimpleMatrix();
+    const sRepl = pAcc ? finalizeSimpleMatrix(pAcc.byYear, pAcc.undated) : emptySimpleMatrix();
+    const sAct = existingActBySeries.get(series) ?? emptySimpleMatrix();
+    const grandTotal = sRepair.grandTotal + sRepl.grandTotal + sAct.grandTotal;
+    if (grandTotal > 0 || sRepair.undatedCount > 0 || sRepl.undatedCount > 0) {
+      seriesList.push({
+        series,
+        repair: sRepair,
+        replacement: sRepl,
+        activation: sAct,
+        grandTotal,
+      });
+    }
+  }
+  seriesList.sort((a, b) => b.grandTotal - a.grandTotal || a.series.localeCompare(b.series));
+
+  const yearSet = new Set<string>();
+  for (const r of repair.rows) yearSet.add(r.year);
+  for (const r of replacement.rows) yearSet.add(r.year);
+  for (const r of activation.rows) yearSet.add(r.year);
+  const allYears = [...yearSet].sort((a, b) => b.localeCompare(a));
+
+  return {
+    repair,
+    replacement,
+    activation,
+    seriesList,
+    allYears,
+  };
+}
+
 export type MergedSnapshotResult = {
   snapshot: ReportSnapshotV1;
   overlapReplacedCount: number;
@@ -736,7 +901,10 @@ export function mergeBaseAndRecentSnapshots(
       },
       years,
       models: mergedModels,
-      monthlyTables: base.monthlyTables ?? recent.monthlyTables,
+      monthlyTables: rebuildMonthlyTablesWithMergedRows(
+        mergedModels,
+        base.monthlyTables ?? recent.monthlyTables,
+      ),
     },
     overlapReplacedCount,
     overlapFileKeys: Array.from(recentFileKeys).sort(),
