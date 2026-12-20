@@ -68,6 +68,21 @@ export function saveSeriesMapEntries(
   return updated;
 }
 
+export function getSeriesMapCacheKey(uid: string | null | undefined): string {
+  const map = loadSavedSeriesMap(uid);
+  if (map.size === 0) return "s0";
+  const entries = Array.from(map.entries()).sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+  let hash = 2166136261;
+  for (const [k, v] of entries) {
+    const str = `${k}=${v};`;
+    for (let i = 0; i < str.length; i++) {
+      hash ^= str.charCodeAt(i);
+      hash = Math.imul(hash, 16777619);
+    }
+  }
+  return `s${map.size}_${(hash >>> 0).toString(36)}`;
+}
+
 export function normalizePhoneType(value: unknown): PhoneType | null {
   const type = typeof value === "string" ? value.trim().toLowerCase().replace(/\s+/g, "") : "";
   switch (type) {

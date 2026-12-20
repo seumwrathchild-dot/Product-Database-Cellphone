@@ -34,6 +34,7 @@ import {
 import { resolveRepairCreatedDate } from "./repair-created-date";
 import { calculateSlots } from "./slot-calculation";
 import {
+  getSeriesMapCacheKey,
   isIsoCalendarDate,
   loadSavedSeriesMap,
   normalizePhoneType,
@@ -2025,7 +2026,7 @@ export async function loadMonthlyReportTablesFromFirestore(uid: string): Promise
       if (totalRows === 0) {
         return { tables: null, source: "snapshot-missing" };
       }
-      const revisionKey = computeLocalDatasetRevisionKey(meta);
+      const revisionKey = `${computeLocalDatasetRevisionKey(meta)}:${getSeriesMapCacheKey(uid)}`;
       const cached = await loadCachedMonthlyTables<MonthlyReportTables>(uid, revisionKey);
       if (cached) {
         return { tables: cached, source: "local" };
@@ -2034,7 +2035,7 @@ export async function loadMonthlyReportTablesFromFirestore(uid: string): Promise
     const dataset = await getLocalDataset(uid);
     if (dataset.repairs.length || dataset.replacements.length || dataset.activations.length) {
       const tables = buildMonthlyReportTables(dataset, loadSavedSeriesMap(uid));
-      const revisionKey = computeLocalDatasetRevisionKey(dataset.meta);
+      const revisionKey = `${computeLocalDatasetRevisionKey(dataset.meta)}:${getSeriesMapCacheKey(uid)}`;
       await saveCachedMonthlyTables(uid, revisionKey, tables);
       return { tables, source: "local" };
     }
@@ -2047,7 +2048,7 @@ export async function loadMonthlyReportTablesFromFirestore(uid: string): Promise
     if (totalRows === 0) {
       return { tables: emptyMonthlyReportTables(), source: "local" };
     }
-    const revisionKey = computeLocalDatasetRevisionKey(meta);
+    const revisionKey = `${computeLocalDatasetRevisionKey(meta)}:${getSeriesMapCacheKey(uid)}`;
     const cached = await loadCachedMonthlyTables<MonthlyReportTables>(uid, revisionKey);
     if (cached) {
       return { tables: cached, source: "local" };
@@ -2056,7 +2057,7 @@ export async function loadMonthlyReportTablesFromFirestore(uid: string): Promise
 
   const dataset = await getLocalDataset(uid);
   const tables = buildMonthlyReportTables(dataset, loadSavedSeriesMap(uid));
-  const revisionKey = computeLocalDatasetRevisionKey(dataset.meta);
+  const revisionKey = `${computeLocalDatasetRevisionKey(dataset.meta)}:${getSeriesMapCacheKey(uid)}`;
   await saveCachedMonthlyTables(uid, revisionKey, tables);
   return { tables, source: "local" };
 }

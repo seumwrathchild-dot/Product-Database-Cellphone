@@ -507,16 +507,38 @@ export function Reports({
     }
   }
 
-  async function confirmUploadSnapshot() {
+  async function confirmUploadSnapshot(mode: "merge" | "overwrite" = "overwrite") {
     if (!uid || !pendingSave || !driveLinks.snapshot || busyAction) return;
+    const isEmpty =
+      pendingSave.snapshot.sourceCounts.repairs === 0 &&
+      pendingSave.snapshot.sourceCounts.activations === 0 &&
+      pendingSave.snapshot.sourceCounts.replacements === 0;
+    if (isEmpty && pendingSave.existingFile) {
+      setSnapshotError(
+        "Blocked empty overwrite: load repair, activation, or replacement data on the Data Loading tab first.",
+      );
+      return;
+    }
     setBusyAction("save-upload");
     setSnapshotError("");
     try {
+      let snapshotToUpload = pendingSave.snapshot;
+      let mergedReplaced = 0;
+      if (mode === "merge" && pendingSave.existingFile) {
+        const existingRaw = await withDriveToken((token) =>
+          downloadDriveSnapshotJson(pendingSave.existingFile!.id, token),
+        );
+        const existingParsed = parseReportSnapshot(existingRaw);
+        const mergedResult = mergeBaseAndRecentSnapshots(existingParsed, pendingSave.snapshot);
+        snapshotToUpload = mergedResult.snapshot;
+        mergedReplaced = mergedResult.overlapReplacedCount;
+      }
+
       const uploaded = await withDriveToken((token) =>
         uploadDriveSnapshotJson(
           driveLinks.snapshot!,
           pendingSave.fileName,
-          pendingSave.snapshot,
+          snapshotToUpload,
           token,
           pendingSave.existingFile?.id,
         ),
@@ -527,8 +549,9 @@ export function Reports({
           fileName: uploaded.name,
           folderName: pendingSave.folderName,
           modifiedTime: uploaded.modifiedTime,
-          snapshot: pendingSave.snapshot,
+          snapshot: snapshotToUpload,
           source: "drive",
+          overlapReplacedCount: mode === "merge" ? mergedReplaced : null,
         };
         await persistActiveReportSnapshot(uid, refreshedEntry);
         const nextState: SavedSnapshotState = {
@@ -545,7 +568,9 @@ export function Reports({
       saveConfirmDialog.current?.close();
       setPendingSave(null);
       setSnapshotNotice(
-        `Saved ${uploaded.name} (${formatFileSize(uploaded.size)}) to separate folder "${pendingSave.folderName}".`,
+        mode === "merge" && pendingSave.existingFile
+          ? `Merged & saved ${uploaded.name} (${formatFileSize(uploaded.size)}) · ${mergedReplaced > 0 ? `replaced ${numbers.format(mergedReplaced)} overlapping rows` : "0 overlapping rows"}.`
+          : `Saved ${uploaded.name} (${formatFileSize(uploaded.size)}) to separate folder "${pendingSave.folderName}".`,
       );
     } catch (error) {
       setSnapshotError(
@@ -1337,10 +1362,12 @@ export function Reports({
                 </div>
               </div>
               {pendingSave.snapshot.sourceCounts.repairs === 0 &&
-                pendingSave.snapshot.sourceCounts.activations === 0 && (
+                pendingSave.snapshot.sourceCounts.activations === 0 &&
+                pendingSave.snapshot.sourceCounts.replacements === 0 && (
                   <p className="notice" role="alert">
-                    Warning: No live repair or activation rows are currently loaded in this browser. Load
-                    data on the Data Loading tab first if you do not want to save an empty snapshot.
+                    Overwrite blocked: No live repair, activation, or replacement rows are currently
+                    loaded in this browser. Load data on the Data Loading tab first so your existing
+                    Drive snapshot is not wiped.
                   </p>
                 )}
             </div>
@@ -1354,18 +1381,47 @@ export function Reports({
                 >
                   Cancel
                 </button>
-                <button
-                  type="button"
-                  className="button primary"
-                  disabled={busyAction === "save-upload"}
-                  onClick={() => void confirmUploadSnapshot()}
-                >
-                  {busyAction === "save-upload"
-                    ? "Saving to Drive…"
-                    : pendingSave.existingFile
-                      ? "Overwrite snapshot"
-                      : "Save snapshot"}
-                </button>
+                {pendingSave.existingFile ? (
+                  <>
+                    <button
+                      type="button"
+                      className="button secondary"
+                      disabled={
+                        busyAction === "save-upload" ||
+                        (pendingSave.snapshot.sourceCounts.repairs === 0 &&
+                          pendingSave.snapshot.sourceCounts.activations === 0 &&
+                          pendingSave.snapshot.sourceCounts.replacements === 0)
+                      }
+                      onClick={() => void confirmUploadSnapshot("overwrite")}
+                    >
+                      Overwrite completely
+                    </button>
+                    <button
+                      type="button"
+                      className="button primary"
+                      disabled={
+                        busyAction === "save-upload" ||
+                        (pendingSave.snapshot.sourceCounts.repairs === 0 &&
+                          pendingSave.snapshot.sourceCounts.activations === 0 &&
+                          pendingSave.snapshot.sourceCounts.replacements === 0)
+                      }
+                      onClick={() => void confirmUploadSnapshot("merge")}
+                    >
+                      {busyAction === "save-upload"
+                        ? "Merging & saving…"
+                        : "Merge & append (0 overlap)"}
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    className="button primary"
+                    disabled={busyAction === "save-upload"}
+                    onClick={() => void confirmUploadSnapshot("overwrite")}
+                  >
+                    {busyAction === "save-upload" ? "Saving to Drive…" : "Save snapshot"}
+                  </button>
+                )}
               </div>
             </div>
           </>
