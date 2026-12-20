@@ -51,6 +51,7 @@ import {
   persistActiveReportSnapshot,
   RECENT_SNAPSHOT_FILENAME,
   setActiveReportSnapshot,
+  updateSnapshotModelsOnly,
   type ActiveDriveSnapshot,
   type ReportSnapshotV1,
 } from "../lib/report-snapshot";
@@ -507,15 +508,15 @@ export function Reports({
     }
   }
 
-  async function confirmUploadSnapshot(mode: "merge" | "overwrite" = "overwrite") {
+  async function confirmUploadSnapshot(mode: "merge" | "overwrite" | "models-only" = "overwrite") {
     if (!uid || !pendingSave || !driveLinks.snapshot || busyAction) return;
     const isEmpty =
       pendingSave.snapshot.sourceCounts.repairs === 0 &&
       pendingSave.snapshot.sourceCounts.activations === 0 &&
       pendingSave.snapshot.sourceCounts.replacements === 0;
-    if (isEmpty && pendingSave.existingFile) {
+    if (isEmpty && pendingSave.existingFile && mode !== "models-only") {
       setSnapshotError(
-        "Blocked empty overwrite: load repair, activation, or replacement data on the Data Loading tab first.",
+        "Blocked empty overwrite: load repair, activation, or replacement data on the Data Loading tab first, or use Update models only.",
       );
       return;
     }
@@ -524,7 +525,18 @@ export function Reports({
     try {
       let snapshotToUpload = pendingSave.snapshot;
       let mergedReplaced = 0;
-      if (mode === "merge" && pendingSave.existingFile) {
+      let modelsUpdated = 0;
+      let modelsAdded = 0;
+      if (mode === "models-only" && pendingSave.existingFile) {
+        const existingRaw = await withDriveToken((token) =>
+          downloadDriveSnapshotJson(pendingSave.existingFile!.id, token),
+        );
+        const existingParsed = parseReportSnapshot(existingRaw);
+        const res = updateSnapshotModelsOnly(existingParsed, pendingSave.snapshot.models);
+        snapshotToUpload = res.snapshot;
+        modelsUpdated = res.updatedCount;
+        modelsAdded = res.addedCount;
+      } else if (mode === "merge" && pendingSave.existingFile) {
         const existingRaw = await withDriveToken((token) =>
           downloadDriveSnapshotJson(pendingSave.existingFile!.id, token),
         );
@@ -568,9 +580,11 @@ export function Reports({
       saveConfirmDialog.current?.close();
       setPendingSave(null);
       setSnapshotNotice(
-        mode === "merge" && pendingSave.existingFile
-          ? `Merged & saved ${uploaded.name} (${formatFileSize(uploaded.size)}) · ${mergedReplaced > 0 ? `replaced ${numbers.format(mergedReplaced)} overlapping rows` : "0 overlapping rows"}.`
-          : `Saved ${uploaded.name} (${formatFileSize(uploaded.size)}) to separate folder "${pendingSave.folderName}".`,
+        mode === "models-only" && pendingSave.existingFile
+          ? `Updated models only in ${uploaded.name} (${formatFileSize(uploaded.size)}) · ${numbers.format(modelsUpdated)} updated, ${numbers.format(modelsAdded)} added · all existing records kept intact.`
+          : mode === "merge" && pendingSave.existingFile
+            ? `Merged & saved ${uploaded.name} (${formatFileSize(uploaded.size)}) · ${mergedReplaced > 0 ? `replaced ${numbers.format(mergedReplaced)} overlapping rows` : "0 overlapping rows"}.`
+            : `Saved ${uploaded.name} (${formatFileSize(uploaded.size)}) to separate folder "${pendingSave.folderName}".`,
       );
     } catch (error) {
       setSnapshotError(
@@ -1365,9 +1379,10 @@ export function Reports({
                 pendingSave.snapshot.sourceCounts.activations === 0 &&
                 pendingSave.snapshot.sourceCounts.replacements === 0 && (
                   <p className="notice" role="alert">
-                    Overwrite blocked: No live repair, activation, or replacement rows are currently
-                    loaded in this browser. Load data on the Data Loading tab first so your existing
-                    Drive snapshot is not wiped.
+                    No live repair, activation, or replacement rows are loaded in this browser.
+                    Full overwrite is blocked to protect your existing snapshot. You can still safely
+                    click <strong>Update models only</strong> to update Model Release Dates and Phone
+                    Types while keeping all existing records intact.
                   </p>
                 )}
             </div>
@@ -1382,36 +1397,54 @@ export function Reports({
                   Cancel
                 </button>
                 {pendingSave.existingFile ? (
-                  <>
-                    <button
-                      type="button"
-                      className="button secondary"
-                      disabled={
-                        busyAction === "save-upload" ||
-                        (pendingSave.snapshot.sourceCounts.repairs === 0 &&
-                          pendingSave.snapshot.sourceCounts.activations === 0 &&
-                          pendingSave.snapshot.sourceCounts.replacements === 0)
-                      }
-                      onClick={() => void confirmUploadSnapshot("overwrite")}
-                    >
-                      Overwrite completely
-                    </button>
-                    <button
-                      type="button"
-                      className="button primary"
-                      disabled={
-                        busyAction === "save-upload" ||
-                        (pendingSave.snapshot.sourceCounts.repairs === 0 &&
-                          pendingSave.snapshot.sourceCounts.activations === 0 &&
-                          pendingSave.snapshot.sourceCounts.replacements === 0)
-                      }
-                      onClick={() => void confirmUploadSnapshot("merge")}
-                    >
-                      {busyAction === "save-upload"
-                        ? "Merging & saving…"
-                        : "Merge & append (0 overlap)"}
-                    </button>
-                  </>
+                  pendingSave.snapshot.sourceCounts.repairs === 0 &&
+                  pendingSave.snapshot.sourceCounts.activations === 0 &&
+                  pendingSave.snapshot.sourceCounts.replacements === 0 ? (
+                    <>
+                      <button
+                        type="button"
+                        className="button secondary"
+                        disabled
+                        title="Blocked because no repair/activation/replacement rows are loaded"
+                      >
+                        Overwrite completely
+                      </button>
+                      <button
+                        type="button"
+                        className="button primary"
+                        disabled={
+                          busyAction === "save-upload" ||
+                          pendingSave.snapshot.sourceCounts.models === 0
+                        }
+                        onClick={() => void confirmUploadSnapshot("models-only")}
+                      >
+                        {busyAction === "save-upload"
+                          ? "Updating models…"
+                          : "Update models only (keep all data)"}
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        className="button secondary"
+                        disabled={busyAction === "save-upload"}
+                        onClick={() => void confirmUploadSnapshot("overwrite")}
+                      >
+                        Overwrite completely
+                      </button>
+                      <button
+                        type="button"
+                        className="button primary"
+                        disabled={busyAction === "save-upload"}
+                        onClick={() => void confirmUploadSnapshot("merge")}
+                      >
+                        {busyAction === "save-upload"
+                          ? "Merging & saving…"
+                          : "Merge & append (0 overlap)"}
+                      </button>
+                    </>
+                  )
                 ) : (
                   <button
                     type="button"

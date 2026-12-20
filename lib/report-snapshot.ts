@@ -742,3 +742,86 @@ export function mergeBaseAndRecentSnapshots(
     overlapFileKeys: Array.from(recentFileKeys).sort(),
   };
 }
+
+export function updateSnapshotModelsOnly(
+  existing: ReportSnapshotV1,
+  modelsCatalog: readonly {
+    model: string;
+    modelKey: string;
+    releaseDate: string;
+    phoneType: PhoneType | null;
+  }[],
+): { snapshot: ReportSnapshotV1; updatedCount: number; addedCount: number } {
+  const existingByKey = new Map<string, SnapshotModelEntry>();
+  for (const m of existing.models) existingByKey.set(m.modelKey, m);
+
+  let updatedCount = 0;
+  let addedCount = 0;
+  const yearsSet = new Set<string>(existing.years);
+
+  for (const item of modelsCatalog) {
+    if (!item.model || !item.releaseDate) continue;
+    const key = item.modelKey || releaseDateModelKey(item.model).slice(0, releaseDateModelLimit);
+    yearsSet.add(item.releaseDate.slice(0, 4));
+    const prev = existingByKey.get(key);
+    if (prev) {
+      const nextPhoneType = item.phoneType ?? prev.phoneType ?? null;
+      if (
+        prev.model !== item.model ||
+        prev.releaseDate !== item.releaseDate ||
+        prev.phoneType !== nextPhoneType
+      ) {
+        updatedCount++;
+        existingByKey.set(key, {
+          ...prev,
+          model: item.model,
+          releaseDate: item.releaseDate,
+          phoneType: nextPhoneType,
+        });
+      }
+    } else {
+      addedCount++;
+      existingByKey.set(key, {
+        model: item.model,
+        modelKey: key,
+        releaseDate: item.releaseDate,
+        phoneType: item.phoneType ?? null,
+        activated: 0,
+        repairs: 0,
+        replacements: 0,
+        handsetAgeByMonth: { lastMonth: 1, cohorts: [] },
+        handsetAgeByOrder: { lastMonth: 1, cohorts: [] },
+        activationBarcodeTotal: 0,
+        srTotal: 0,
+        problems: [],
+        parts: [],
+        activationGroupTotalsByMonth: [],
+        activationGroupTotalsByOrder: [],
+        matchedRepairActivations: [],
+        returnRows: [],
+      });
+    }
+  }
+
+  const nextModels = Array.from(existingByKey.values()).sort((a, b) =>
+    compareNoCaseAsc(a.model, b.model),
+  );
+  const nextYears = Array.from(yearsSet)
+    .filter((y) => /^\d{4}$/.test(y))
+    .sort((a, b) => b.localeCompare(a));
+
+  return {
+    snapshot: {
+      ...existing,
+      generatedAt: new Date().toISOString(),
+      sourceCounts: {
+        ...existing.sourceCounts,
+        models: nextModels.length,
+      },
+      years: nextYears,
+      models: nextModels,
+    },
+    updatedCount,
+    addedCount,
+  };
+}
