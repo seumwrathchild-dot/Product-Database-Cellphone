@@ -162,6 +162,7 @@ const KNOWN_SERIES_PREFIXES: readonly [RegExp, string][] = [
   [/^walpad/i, "WALPAD"],
   [/^primo\b/i, "Primo"],
   [/^olvio\b/i, "Olvio"],
+  [/^p\d+\b/i, "Olvio"],
   [/^axino\b/i, "Axino"],
   [/^a(?:1100|2500|2700|7700)\b/i, "Axino"],
   [/^i(?:500|700)\b/i, "Axino"],
@@ -185,6 +186,8 @@ export const LEGACY_SERIES_REMAP: Readonly<Record<string, string>> = {
   "A-Series": "Axino",
   "Walpad": "WALPAD",
   "ZENX": "ZenX",
+  "X-Series": "Xanon",
+  "P-Series": "Olvio",
   "Xboom": "Axion",
   "Xplay": "Axion",
 };
