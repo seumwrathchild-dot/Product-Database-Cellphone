@@ -19,7 +19,7 @@ const aiStudioPreview = Boolean(process.env.APPLET_ID || process.env.APP_URL);
 const localBindingConfig = {
   name: "product-database-cellphone",
   main: "./worker/index.ts",
-  compatibility_date: "2026-12-19",
+  compatibility_date: "2026-05-15",
   compatibility_flags: ["nodejs_compat"],
   observability: {
     enabled: true,
