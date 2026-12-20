@@ -31,7 +31,14 @@ import {
   saveDefaultLocalLocationSync,
   subscribeLocalLocations,
 } from "../lib/local-locations";
-import { releaseDateImportLimit, type ReleaseDateImportRow, type ReleaseDateRow } from "../lib/release-dates";
+import {
+  loadSavedSeriesMap,
+  releaseDateImportLimit,
+  releaseDateModelKey,
+  saveSeriesMapEntries,
+  type ReleaseDateImportRow,
+  type ReleaseDateRow,
+} from "../lib/release-dates";
 import { isRepairWorkbook } from "../lib/repair-folders";
 import { useFirebaseAuth } from "./firebase-provider";
 import { LocalLocationDialog } from "./local-location-dialog";
@@ -287,7 +294,9 @@ export function ReleaseDates({
     setError("");
     try {
       const result = await saveReleaseDatesToFirestore(uid, pending.rows);
-      setStatus(`Saved release date entries for ${number.format(result.models)} models. ${number.format(result.changed)} entries changed.`);
+      const seriesUpdated = saveSeriesMapEntries(uid, pending.rows);
+      const seriesNote = seriesUpdated > 0 ? ` Updated ${number.format(seriesUpdated)} series names.` : "";
+      setStatus(`Saved release date entries for ${number.format(result.models)} models. ${number.format(result.changed)} entries changed.${seriesNote}`);
       setPending(null);
       setRevision((current) => current + 1);
       setListOpen(true);
@@ -484,14 +493,18 @@ export function ReleaseDates({
           ) : visibleRows?.length ? (
             <div className="table-scroll release-date-scroll" ref={listScroll}>
               <table>
-                <thead><tr><th scope="col">Model</th><th scope="col">Release Date</th><th scope="col">Phone Type</th></tr></thead>
-                <tbody>{visibleRows.map(({ model, releaseDate, phoneType }) => (
+                <thead><tr><th scope="col">Model</th><th scope="col">Release Date</th><th scope="col">Phone Type</th><th scope="col">Series</th></tr></thead>
+                <tbody>{visibleRows.map(({ model, releaseDate, phoneType, series }) => {
+                  const displaySeries = series || loadSavedSeriesMap(uid).get(releaseDateModelKey(model)) || "";
+                  return (
                   <tr key={model}>
                     <td>{model}</td>
                     <td>{releaseDate && <time dateTime={releaseDate}>{releaseDateDisplay.format(new Date(releaseDate))}</time>}</td>
                     <td>{phoneType ?? ""}</td>
+                    <td>{displaySeries}</td>
                   </tr>
-                ))}</tbody>
+                  );
+                })}</tbody>
               </table>
             </div>
           ) : savedRows.length ? (

@@ -3,7 +3,7 @@ import type {
   LocalRepairRecord,
   LocalReplacementRecord,
 } from "./local-workbook-store";
-import { isIsoCalendarDate } from "./release-dates";
+import { isIsoCalendarDate, releaseDateModelKey } from "./release-dates";
 import { importedCalendarDate, resolveRepairCreatedDate } from "./repair-created-date";
 
 export const MONTH_LABELS = [
@@ -172,9 +172,17 @@ const KNOWN_SERIES_PREFIXES: readonly [RegExp, string][] = [
   [/^xplay\b/i, "Xplay"],
 ];
 
-export function extractModelSeries(model: string | null | undefined): string {
+export function extractModelSeries(
+  model: string | null | undefined,
+  seriesByModel?: ReadonlyMap<string, string>,
+): string {
   const cleaned = (model ?? "").trim().replace(/\s+/g, " ");
   if (!cleaned) return "Unknown";
+
+  if (seriesByModel && seriesByModel.size > 0) {
+    const mapped = seriesByModel.get(releaseDateModelKey(cleaned));
+    if (mapped && mapped.trim()) return mapped.trim();
+  }
 
   for (const [pattern, canonical] of KNOWN_SERIES_PREFIXES) {
     if (pattern.test(cleaned)) return canonical;
@@ -246,11 +254,14 @@ function finalizeMatrix(acc: MatrixAccumulator): MonthlyMatrixTable {
   };
 }
 
-export function buildMonthlyReportTables(dataset: {
-  repairs: readonly LocalRepairRecord[];
-  replacements: readonly LocalReplacementRecord[];
-  activations: readonly LocalActivationRecord[];
-}): MonthlyReportTables {
+export function buildMonthlyReportTables(
+  dataset: {
+    repairs: readonly LocalRepairRecord[];
+    replacements: readonly LocalReplacementRecord[];
+    activations: readonly LocalActivationRecord[];
+  },
+  seriesByModel?: ReadonlyMap<string, string>,
+): MonthlyReportTables {
   const repairAcc = createAccumulator();
   const replacementAcc = createAccumulator();
   const activationAcc = createAccumulator();
@@ -273,7 +284,7 @@ export function buildMonthlyReportTables(dataset: {
     if (!model) return "Unknown";
     let cached = modelSeriesCache.get(model);
     if (cached === undefined) {
-      cached = extractModelSeries(model);
+      cached = extractModelSeries(model, seriesByModel);
       if (modelSeriesCache.size < 25_000) modelSeriesCache.set(model, cached);
     }
     return cached;

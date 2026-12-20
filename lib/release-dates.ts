@@ -1,6 +1,14 @@
 export type PhoneType = "Feature Phone" | "Smart Phone";
-export type ReleaseDateRow = { model: string; releaseDate: string | null; phoneType: PhoneType | null };
-export type ReleaseDateImportRow = Omit<ReleaseDateRow, "phoneType"> & { phoneType?: string };
+export type ReleaseDateRow = {
+  model: string;
+  releaseDate: string | null;
+  phoneType: PhoneType | null;
+  series?: string | null;
+};
+export type ReleaseDateImportRow = Omit<ReleaseDateRow, "phoneType" | "series"> & {
+  phoneType?: string;
+  series?: string;
+};
 
 export const releaseDateImportLimit = 2000;
 export const releaseDateModelLimit = 300;
@@ -8,6 +16,56 @@ export const releaseDateModelLimit = 300;
 export function releaseDateModelKey(model: string) {
   // SQLite lower() converts ASCII letters only.
   return model.trim().replace(/[A-Z]/g, (letter) => letter.toLowerCase());
+}
+
+function seriesMapStorageKey(uid: string): string {
+  return `product-db:series-map:${uid}`;
+}
+
+export function loadSavedSeriesMap(uid: string | null | undefined): Map<string, string> {
+  const map = new Map<string, string>();
+  if (!uid || typeof window === "undefined") return map;
+  try {
+    const raw = window.localStorage.getItem(seriesMapStorageKey(uid));
+    if (!raw) return map;
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== "object") return map;
+    for (const [k, v] of Object.entries(parsed)) {
+      if (typeof v === "string" && v.trim()) {
+        map.set(releaseDateModelKey(k), v.trim());
+      }
+    }
+  } catch {
+    // Ignore storage read or parse errors.
+  }
+  return map;
+}
+
+export function saveSeriesMapEntries(
+  uid: string | null | undefined,
+  rows: readonly { model: string; series?: string | null }[],
+): number {
+  if (!uid || typeof window === "undefined") return 0;
+  const existing = loadSavedSeriesMap(uid);
+  let updated = 0;
+  for (const row of rows) {
+    const model = typeof row?.model === "string" ? row.model.trim() : "";
+    const series = typeof row?.series === "string" ? row.series.trim() : "";
+    if (!model || !series) continue;
+    const key = releaseDateModelKey(model);
+    if (existing.get(key) !== series) {
+      existing.set(key, series);
+      updated++;
+    }
+  }
+  try {
+    const obj: Record<string, string> = {};
+    for (const [k, v] of existing.entries()) obj[k] = v;
+    window.localStorage.setItem(seriesMapStorageKey(uid), JSON.stringify(obj));
+  } catch {
+    // Ignore storage quota errors.
+  }
+  return updated;
 }
 
 export function normalizePhoneType(value: unknown): PhoneType | null {

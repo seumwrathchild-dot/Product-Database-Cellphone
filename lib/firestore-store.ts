@@ -35,6 +35,7 @@ import { resolveRepairCreatedDate } from "./repair-created-date";
 import { calculateSlots } from "./slot-calculation";
 import {
   isIsoCalendarDate,
+  loadSavedSeriesMap,
   normalizePhoneType,
   releaseDateImportLimit,
   releaseDateModelKey,
@@ -1995,7 +1996,7 @@ export async function buildReportSnapshotFromLocalData(
     },
     years,
     models,
-    monthlyTables: buildMonthlyReportTables(dataset),
+    monthlyTables: buildMonthlyReportTables(dataset, loadSavedSeriesMap(uid)),
   };
 }
 
@@ -2032,7 +2033,7 @@ export async function loadMonthlyReportTablesFromFirestore(uid: string): Promise
     }
     const dataset = await getLocalDataset(uid);
     if (dataset.repairs.length || dataset.replacements.length || dataset.activations.length) {
-      const tables = buildMonthlyReportTables(dataset);
+      const tables = buildMonthlyReportTables(dataset, loadSavedSeriesMap(uid));
       const revisionKey = computeLocalDatasetRevisionKey(dataset.meta);
       await saveCachedMonthlyTables(uid, revisionKey, tables);
       return { tables, source: "local" };
@@ -2054,7 +2055,7 @@ export async function loadMonthlyReportTablesFromFirestore(uid: string): Promise
   }
 
   const dataset = await getLocalDataset(uid);
-  const tables = buildMonthlyReportTables(dataset);
+  const tables = buildMonthlyReportTables(dataset, loadSavedSeriesMap(uid));
   const revisionKey = computeLocalDatasetRevisionKey(dataset.meta);
   await saveCachedMonthlyTables(uid, revisionKey, tables);
   return { tables, source: "local" };

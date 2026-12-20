@@ -79,6 +79,7 @@ function readReleaseDates(bytes) {
     const modelColumn = headers.indexOf("model");
     const dateColumn = headers.findIndex((header) => header === "releasedate" || header === "releaseddate");
     const typeColumn = headers.findIndex((header) => header === "smart" || header === "phonetype" || header === "type");
+    const seriesColumn = headers.findIndex((header) => header === "series" || header === "modelseries" || header === "seriesname");
     if (modelColumn < 0 || dateColumn < 0) continue;
     const rows = [];
     for (let index = 1; index < cells.length; index++) {
@@ -107,7 +108,13 @@ function readReleaseDates(bytes) {
         }
       }
       const phoneType = String(cells[index]?.[typeColumn]?.v ?? "").trim();
-      rows.push({ model, releaseDate, phoneType: phoneType || undefined });
+      const series = seriesColumn >= 0 ? String(cells[index]?.[seriesColumn]?.v ?? "").trim() : "";
+      rows.push({
+        model,
+        releaseDate,
+        phoneType: phoneType || undefined,
+        series: series || undefined,
+      });
     }
     if (!rows.length) throw new Error("The release date sheet contains no model rows.");
     return rows;
