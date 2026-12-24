@@ -3,6 +3,7 @@ declare namespace Cloudflare {
     DB?: D1Database;
     BUCKET?: R2Bucket;
     PRODUCT_DATA_OWNER_ID?: string;
+    CELLPHONE_API_KEY?: string;
     PRODUCT_LOGIN_ID?: string;
     PRODUCT_LOGIN_PASSWORD?: string;
     PRODUCT_SESSION_SECRET?: string;
